@@ -1,0 +1,77 @@
+{
+  "manifest_version": 3,
+  "name": "Wuzie Sender",
+  "version": "0.20.6",
+  "description": "Send WhatsApp messages to a CSV list or a Wuzie campaign through your own WhatsApp Web.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "64": "icon.png"
+  },
+  "action": {
+    "default_title": "Wuzie Sender",
+    "default_icon": {
+      "64": "icon.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "https://wuzie.in/*",
+    "http://localhost:3000/*",
+    "http://localhost:4200/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "lib.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://wuzie.in/*",
+        "http://localhost:3000/*",
+        "http://localhost:4200/*"
+      ],
+      "js": [
+        "lib.js",
+        "dashboard.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "page.js",
+        "wppconnect-wa.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "popup.html",
+        "logo.svg"
+      ],
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ]
+    }
+  ]
+}

@@ -31,7 +31,7 @@ Multi-tenant WhatsApp automation platform. Express 5 backend + Angular 22 dashbo
 
 ## Requirements
 
-- **Node.js >= 22.5** (uses built-in `node:sqlite` and `node:test`)
+- **Node.js >= 22.16** (24 recommended; uses built-in `node:sqlite`, its online `backup()`, and `node:test`)
 - Chrome/Chromium — only if using the `whatsapp_web` transport
 
 ---
@@ -192,7 +192,7 @@ All routes under `/api`. Authentication: `Authorization: Bearer <token>`.
 
 | Layer | Choice |
 | --- | --- |
-| Runtime | Node.js >= 22.5, ES modules |
+| Runtime | Node.js >= 22.16 (24 in production), ES modules |
 | Backend | Express 5, multer 2, qrcode, xlsx |
 | WhatsApp | @whiskeysockets/baileys (QR-linked, unofficial) |
 | Storage | SQLite (`node:sqlite`) in `~/.whatsapp_sender_web` |
@@ -209,4 +209,4 @@ All routes under `/api`. Authentication: `Authorization: Bearer <token>`.
 - Login throttle is in-memory (resets on restart; does not survive clustering)
 - The workflow sweeper runs in-process; two app processes on one DB would double-execute jobs
 - SSE uses `?token=` because `EventSource` cannot set headers
-- Node < 22.5 will fail (`node:sqlite` required)
+- Node < 22.16 will fail (`node:sqlite` and its `backup()` are required)

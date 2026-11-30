@@ -14,10 +14,10 @@ import { after, before, describe, it } from 'node:test';
 import { closeApp } from '../src/app.js';
 import { classifyPhone } from '../src/campaign/importer.js';
 import { CampaignManager } from '../src/campaign/manager.js';
-import { DEFAULTS, TRANSPORT_BAILEYS, TRANSPORT_SANDBOX } from '../src/config.js';
+import { DEFAULTS, TRANSPORT_BAILEYS, TRANSPORT_SANDBOX, withCountryCode } from '../src/config.js';
 import { Database } from '../src/db.js';
 import { applySendingPolicy } from '../src/policy/levels.js';
-import { Status } from '../src/protocol.js';
+import { Status, normalizePhone } from '../src/protocol.js';
 import { TransportSendError } from '../src/transports/base.js';
 import { createTestApp } from './helpers.js';
 
@@ -113,6 +113,20 @@ describe('a stop or restart while a row waits', () => {
         }
     });
 
+    it('a reminder or workflow step waiting beside a run is not cancelled by the run\'s stop (TR3)', async () => {
+        for (const type of ['reminder', 'workflow']) {
+            const { db, manager, item } = await pacing(type);
+            try {
+                manager.stop('Stopped by operator');
+                assert.ok(await until(() => manager.queue.items.some((i) => i.messageId === item.messageId) || manager.current?.messageId === item.messageId));
+                assert.equal(statusOf(db, item.messageId), Status.QUEUED, type);
+            } finally {
+                await manager.shutdown();
+                db.close();
+            }
+        }
+    });
+
     it('keeps a row waiting for its retry QUEUED on a shutdown (no real delivery)', async () => {
         const db = freshDb();
         const transport = {
@@ -136,6 +150,33 @@ describe('a stop or restart while a row waits', () => {
         await manager.shutdown();
         assert.equal(statusOf(db, row.message_id), Status.QUEUED, 'the restart sends it, not lost as CANCELLED');
         db.close();
+    });
+
+    it('after a restart, a waiting reply goes back in line with its attachment; a stale one is cancelled (TR1)', async () => {
+        const restart = new Database(path.join(tmp, 'tr1.db'));
+        try {
+            const scoped = restart.forTenant(1).forChannel(null);
+            const old = new Date(Date.now() - 2 * 3600_000).toISOString();
+            scoped.insert({ messageId: 'tr1-fresh', recipient: '919811110001', message: 'Here is the menu', status: Status.QUEUED,
+                messageType: 'auto_reply', idempotencyKey: 'tr1.a', payload: { media: { mediaId: 'med_1' } } });
+            scoped.insert({ messageId: 'tr1-stale', recipient: '919811110002', message: 'Your code is 1234', status: Status.QUEUED,
+                messageType: 'transactional', idempotencyKey: 'tr1.b', createdAt: old, updatedAt: old });
+            scoped.insert({ messageId: 'tr1-camp', recipient: '919811110003', message: 'Sale', status: Status.QUEUED, campaignId: 'camp-9' });
+            const manager = new CampaignManager(scoped, new FakeLive(), { ...DEFAULTS });
+            assert.equal(manager.restoreLoose(), 1);
+            const item = manager.queue.items.find((i) => i.messageId === 'tr1-fresh');
+            assert.equal(item?.media?.mediaId, 'med_1', 'it goes as it was, attachment included');
+            assert.ok(!manager.queue.items.some((i) => i.messageId === 'tr1-camp'), 'a campaign row is the campaign\'s to restore');
+            assert.equal(restart.db.prepare("SELECT status FROM messages WHERE message_id = 'tr1-stale'").get().status, Status.CANCELLED);
+            // A campaign put back after it keeps the waiting reply in the queue.
+            // (Held for a relink, so the worker takes nothing while the queue is looked at.)
+            manager.heldForLink = true;
+            manager.restoreRun({ campaignId: 'camp-9', jobs: [{ messageId: 'tr1-camp', recipient: '919811110003', text: 'Sale' }], paused: true });
+            assert.ok(manager.queue.items.some((i) => i.messageId === 'tr1-fresh'));
+            await manager.shutdown();
+        } finally {
+            restart.close();
+        }
     });
 });
 
@@ -264,6 +305,28 @@ describe('quick bulk sends, resume and campaign pages over HTTP', () => {
         assert.ok(await settled());
     });
 
+    it('a paused campaign holds only its own rows: a reply or OTP to someone else still goes out (SND1)', async () => {
+        hold();
+        let campaign;
+        try {
+            campaign = state.campaigns.create({ name: 'Held', body: 'Hi {name}', audience: people(['919855550001', '919855550002', '919855550003']) });
+            state.campaigns.start(campaign.id);
+            assert.ok(await until(() => state.manager.inFlight), 'the first row is on its way');
+            state.campaigns.pause(campaign.id);
+            assert.equal(state.manager.queue.isPaused, true);
+        } finally {
+            release();
+        }
+        const outcome = state.messages.send({ messageType: 'transactional', recipient: '919855559999', text: 'Your code is 1234', idempotencyKey: 'snd1-otp' });
+        assert.ok(outcome.accepted);
+        const status = () => db.db.prepare('SELECT status FROM messages WHERE message_id = ?').get(outcome.messageId)?.status;
+        assert.ok(await until(() => status() === Status.SANDBOX), `the OTP went out while the campaign was paused (${status()})`);
+        const queued = db.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ? AND status = 'QUEUED'").get(`camp-${campaign.id}`).n;
+        assert.ok(queued >= 2, 'the campaign keeps its own rows waiting');
+        state.campaigns.cancel(campaign.id);
+        assert.ok(await settled());
+    });
+
     it('shows a campaign\'s live counters only while the engine holds its own run', async () => {
         hold();
         let a;
@@ -305,6 +368,12 @@ describe('quick bulk sends, resume and campaign pages over HTTP', () => {
 });
 
 describe('a country code on a number without +', () => {
+    it('a number whose settings name no country reads a national number as Indian, not +98 (FEAT1)', () => {
+        const code = withCountryCode({ ...DEFAULTS, defaultCountryCode: '' }).defaultCountryCode;
+        assert.equal(normalizePhone('98765 43210', code), '919876543210');
+        assert.equal(withCountryCode({ defaultCountryCode: '65' }).defaultCountryCode, '65', 'a chosen country stays');
+    });
+
     it('India: 91 + 10 digits stays, a 10-digit national number (even one starting 91) gets 91', () => {
         assert.equal(classifyPhone('919876543210', { countryCode: '91' }).phone, '919876543210');
         assert.equal(classifyPhone('9876543210', { countryCode: '91' }).phone, '919876543210');

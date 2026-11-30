@@ -11,6 +11,7 @@ import {
   StarterCategory,
   TemplateReviewApi,
 } from './template-review-api';
+import { AdminFeed } from './admin-feed';
 import { sentenceCase } from './text';
 
 type Tab = 'queue' | 'library';
@@ -110,6 +111,8 @@ export class TemplateReview {
 
   constructor() {
     this.loadQueue();
+    // New and reworded templates show up as they are written (ADM4), not after a reload of the page.
+    inject(AdminFeed).watch(['templates'], () => this.loadQueue(), 600);
     this.destroyRef.onDestroy(() => clearTimeout(this.flashTimer));
   }
 

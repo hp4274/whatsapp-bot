@@ -118,7 +118,8 @@ export function providerBlocked(transport, limits = {}, policy = {}) {
 export function overCap(channelDb, channel, limits, policy) {
     const cap = numberCap(limits, policy);
     if (cap === null) return null;
-    const older = channelDb.db.prepare('SELECT COUNT(*) AS n FROM whatsapp_channels WHERE tenant_id = ? AND id < ?')
+    // Numbers in use only: a disabled one older than this must not keep it out, or push it off (BIL6).
+    const older = channelDb.db.prepare("SELECT COUNT(*) AS n FROM whatsapp_channels WHERE tenant_id = ? AND id < ? AND status = 'active'")
         .get(channel.tenantId, channel.id).n;
     return older >= cap ? `${capMessage(cap)} This number is over the limit, so it cannot connect.` : null;
 }
@@ -534,6 +535,13 @@ export function createChannelOps({
             }
             const blocked = providerBlocked(row.provider, target.limits, targetPolicy);
             if (blocked) return res.status(409).json({ errors: [`${target.name}: ${blocked}`] });
+            // As a business's own number delete does: its campaigns would stall with "its number was deleted" (ADM9).
+            const open = db.db.prepare(`SELECT name FROM campaigns WHERE tenant_id = ? AND channel_id = ?
+                AND status IN ('running', 'paused', 'scheduled')`).all(row.tenant_id, row.id);
+            if (open.length) {
+                const names = open.slice(0, 3).map((c) => `"${c.name}"`).join(', ') + (open.length > 3 ? ` and ${open.length - 3} more` : '');
+                return res.status(409).json({ errors: [`Campaigns still send from this number: ${names}. They need stopping, or sending from another number, first.`] });
+            }
             const source = new Channels(db.forTenant(row.tenant_id));
             if (source.list().length === 1) {
                 return res.status(409).json({ errors: ['A business must keep at least one WhatsApp number, so its only number cannot be moved.'] });

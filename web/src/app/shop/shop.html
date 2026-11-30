@@ -351,7 +351,7 @@
                     [attr.aria-label]="'Status of ' + o.reference"
                     [value]="o.status"
                     [disabled]="busyOrder() === o.id"
-                    (change)="move(o, { status: text($event) })"
+                    (change)="pick(o, $event)"
                   >
                     @for (s of statuses(); track s) {
                       <option [value]="s" [selected]="s === o.status">{{ statusLabel(s) }}</option>
@@ -372,6 +372,16 @@
       </div>
     }
   </section>
+}
+
+@if (asking(); as a) {
+  <app-confirm
+    [heading]="'Mark ' + a.order.reference + ' ' + statusLabel(a.status).toLowerCase() + '?'"
+    text="The customer gets a WhatsApp message about it straight away. It cannot be taken back."
+    [action]="'Mark ' + statusLabel(a.status).toLowerCase()"
+    (confirm)="asking.set(null); move(a.order, { status: a.status })"
+    (cancel)="asking.set(null); refreshSelect()"
+  />
 }
 
 @if (deleting(); as p) {

@@ -777,6 +777,9 @@ function cleanTenantInput(name, slug) {
 function cleanUserEmail(email) {
     const cleanEmail = String(email ?? '').trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) throw new TenancyError('a valid email is required');
+    // `#` never appears in a real address, and `#deleted-` marks a removed member: one named so would vanish from
+    // every list, unremovable, while still able to sign in (SEC5).
+    if (cleanEmail.includes('#')) throw new TenancyError('a valid email is required');
     return cleanEmail;
 }
 

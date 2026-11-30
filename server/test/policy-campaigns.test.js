@@ -13,7 +13,7 @@ import { DEFAULTS, TRANSPORT_SANDBOX } from '../src/config.js';
 import { ContactStore } from '../src/contactStore.js';
 import { Database } from '../src/db.js';
 import { MessageService } from '../src/messaging/service.js';
-import { attachCampaignPolicy, bulkKillReason, retentionSweep, sendBlockReason } from '../src/policy/campaignOps.js';
+import { attachCampaignPolicy, bulkKillReason, retentionSweep, sendBlockReason, tenantSentSince } from '../src/policy/campaignOps.js';
 import { Status } from '../src/protocol.js';
 import { TransportError } from '../src/transports/base.js';
 import { createTestApp, sessionFor } from './helpers.js';
@@ -353,9 +353,22 @@ describe('platform admin endpoints, kill switch scope and retention', () => {
         retentionSweep(db, app.locals.policy, { force: true });
         assert.ok(!exists(old) && exists(fresh));
         assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE campaign_id = ?').get(`camp-${old}`).n, 0);
+        // A short retention never reaches into this month: the quota counts those rows (BIL5).
+        const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
+        const thisMonth = insertCampaign('done', { finishedAt: stamp(Math.max(monthStart.getTime(), Date.now() - 3 * 86_400_000)) });
+        app.locals.policy.set('global', { 'campaigns.retentionDays': 1 });
+        retentionSweep(db, app.locals.policy, { force: true, now: new Date(Math.max(monthStart.getTime() + 86_400_000 * 2.5, Date.now())) });
+        assert.ok(exists(thisMonth), 'kept until the month is over');
         app.locals.policy.set('global', { 'campaigns.retentionDays': null });
     });
 
+
+    it('a carousel sent as one image per card counts each message toward the quota (BIL7)', () => {
+        const before = tenantSentSince(db.db, 1, '2000-01-01T00:00:00Z');
+        db.forTenant(1).insert({ messageId: 'bil7-carousel', recipient: '919800000999', message: 'Cards', status: 'SENT', campaignId: 'camp-bil7' });
+        db.db.prepare("UPDATE messages SET parts = 4 WHERE message_id = 'bil7-carousel'").run();
+        assert.equal(tenantSentSince(db.db, 1, '2000-01-01T00:00:00Z'), before + 4);
+    });
     it('tenant API refuses scheduling a campaign when the plan turns it off', async () => {
         app.locals.policy.set('tenant:1', { 'campaigns.allowScheduling': false });
         const res = await call(owner, 'POST', '/api/campaigns', { name: 'later', body: 'hi', status: 'scheduled', scheduledAt: stamp() });

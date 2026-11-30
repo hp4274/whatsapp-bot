@@ -198,11 +198,24 @@ export async function recordDues(state, reminders, { render = false, sent = fals
     const settings = new DueStore(state.db).settings();
     const today = localNow(state.channel?.timezone, now).date;
     const counts = { created: 0, updated: 0, skipped: 0 };
+    // A row with neither an invoice nor a date is that customer's open due, not a new one each upload (MOD2).
+    let openByPhone = null;
+    const openDueOf = (phone) => {
+        openByPhone ??= new Map(OPEN.flatMap((status) => listAll(state.objects, { type: 'payment', status }))
+            .map((due) => [String(due.metadata?.phone ?? ''), due]));
+        return openByPhone.get(String(phone)) ?? null;
+    };
     for (const r of reminders) {
         const amount = r.remainingValue ?? amountValue(r.remaining) ?? 0;
-        const day = parseDueDate(r.dueDate) ?? today;
+        const dated = parseDueDate(r.dueDate);
+        let day = dated ?? today;
         const invoiceId = String(r.invoiceId ?? '').trim();
-        const reference = `${r.phone}:${invoiceId || day}`;
+        let reference = `${r.phone}:${invoiceId || day}`;
+        const open = !invoiceId && !dated && state.objects ? openDueOf(r.phone) : null;
+        if (open) {
+            reference = open.reference;
+            day = dueDay(open) || day; // its own date stays, or every upload would start its reminders over
+        }
         // On a send, the text the page showed (or an API caller wrote) goes as it is.
         if (render || !r.finalMessage) {
             r.finalMessage = buildPaymentReminderMessage({
@@ -280,6 +293,9 @@ export async function paymentReminderSweep(state, now = new Date()) {
             if (!auto || !due.metadata.phone || due.metadata.payment === 'claimed') continue;
             const stage = stageFor(settings, maxFollowUps, diff);
             if (!stage) continue;
+            // Reminded today already (a Send on the page): the day's automatic one would be the same message again (MOD1).
+            const last = due.metadata.lastRemindedAt;
+            if (last && localNow(state.channel?.timezone, new Date(last)).date === today.date) continue;
             if (rules.maxPerMonth !== null && used >= rules.maxPerMonth) {
                 ownerAlert(state, `Automatic payment reminders stopped: this month's ${rules.maxPerMonth} reminders are used up. They start again next month.`,
                     `payrem.cap.${monthOf(now)}`);
@@ -288,7 +304,9 @@ export async function paymentReminderSweep(state, now = new Date()) {
             }
             const outcome = deliver(state, {
                 recipient: due.metadata.phone, text: dueMessage(state, due, settings),
-                key: `payrem.${due.id}.${day}.${stage}`, messageType: 'transactional',
+                // A reminder, not a transactional message: a sheet's worth goes at once, so it is paced and paused
+                // like bulk, the kill switch included (BIL8).
+                key: `payrem.${due.id}.${day}.${stage}`, messageType: 'reminder',
             });
             if (outcome !== 'sent') continue;
             used += 1;

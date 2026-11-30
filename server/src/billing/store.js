@@ -351,12 +351,42 @@ export class BillingStore {
             fields.valid_until = new Date(from.getTime() + days(d)).toISOString();
         }
         if (m) {
-            const period = periodOf(now);
-            fields.topup_messages = (row.topup_period === period ? Number(row.topup_messages) || 0 : 0) + m;
+            // The business's own month (its main number's time zone): at 01:00 in India on the 1st the UTC month is
+            // still the last one, and a top-up stamped with it was gone at 05:30 (BIL11). Until the UTC month catches
+            // up (those few hours) it counts from the new month on.
+            const period = this.#localPeriod(now);
+            const carried = row.topup_period === period || row.topup_period === periodOf(now);
+            fields.topup_messages = (carried ? Number(row.topup_messages) || 0 : 0) + m;
             fields.topup_period = period;
         }
         this.patch(fields);
         return this.subscription();
+    }
+
+    /**
+     * A renewal of the same plan: an end date set on it moves one billing cycle on, from the old end or from today
+     * when that has passed, so the cycle just charged is the time it buys (BIL1). No end date: nothing to move.
+     */
+    renewEnd() {
+        const row = this.require();
+        if (!row.valid_until) return this.subscription();
+        const now = this.now();
+        const from = new Date(row.valid_until) > now ? row.valid_until : now.toISOString();
+        const cycle = row.billing_cycle ?? (this.getPlan(row.plan_key)?.interval === 'year' ? 'year' : 'month');
+        this.patch({ valid_until: addMonths(from, BILLING_CYCLES[cycle] ?? 1) });
+        return this.subscription();
+    }
+
+    /** This business's month, YYYY-MM, in its main number's time zone (UTC when it has none). */
+    #localPeriod(at) {
+        const zone = this.db.prepare(
+            'SELECT timezone FROM whatsapp_channels WHERE tenant_id = ? ORDER BY is_default DESC, id LIMIT 1').get(this.tenantId)?.timezone;
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', { timeZone: zone || 'UTC', year: 'numeric', month: '2-digit' }).formatToParts(at);
+            return `${parts.find((p) => p.type === 'year').value}-${parts.find((p) => p.type === 'month').value}`;
+        } catch {
+            return periodOf(at); // an unknown zone name
+        }
     }
 
     /** Default is at period end: they paid for the rest of the month. */

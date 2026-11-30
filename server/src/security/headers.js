@@ -53,7 +53,10 @@ export function contentSecurityPolicy(scriptHashes = []) {
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
-        "frame-ancestors 'none'",
+        // The Wuzie Sender extension shows the dashboard in its popup: an extension page inside WhatsApp Web.
+        // shortcut: any extension may frame it (the id differs per install until it is on the Web Store); pin the
+        // chrome-extension://<id> once the store id is fixed.
+        "frame-ancestors 'self' chrome-extension: https://web.whatsapp.com",
     ].join('; ');
 }
 
@@ -61,9 +64,12 @@ export function contentSecurityPolicy(scriptHashes = []) {
 export function securityHeaders() {
     return (req, res, next) => {
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('X-Frame-Options', 'DENY');
         res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
         res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        // WhatsApp Web sends COEP require-corp, so a frame inside it (the Wuzie Sender popup's dashboard) loads only
+        // if it opts in too. credentialless, not require-corp: Google Fonts' stylesheet has no CORP header.
+        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         res.setHeader('Content-Security-Policy', contentSecurityPolicy(req.app.locals.cspScriptHashes));
         // Only over TLS: HSTS on plain http would be ignored at best.
         if (req.secure || req.get('x-forwarded-proto') === 'https') {

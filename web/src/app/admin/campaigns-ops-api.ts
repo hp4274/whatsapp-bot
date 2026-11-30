@@ -61,9 +61,9 @@ const toMessage = (error: HttpErrorResponse) => {
 export class CampaignsOpsApi {
   private readonly http = inject(HttpClient);
 
-  list(status: CampaignFilter): Observable<{ killSwitch: boolean; campaigns: OpsCampaign[] }> {
+  list(status: CampaignFilter): Observable<{ killSwitch: boolean; truncated?: boolean; campaigns: OpsCampaign[] }> {
     return this.http
-      .get<{ killSwitch: boolean; campaigns: OpsCampaign[] }>('/api/admin/campaigns', { params: { status } })
+      .get<{ killSwitch: boolean; truncated?: boolean; campaigns: OpsCampaign[] }>('/api/admin/campaigns', { params: { status } })
       .pipe(catchError(toMessage));
   }
 

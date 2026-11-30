@@ -332,6 +332,21 @@ describe('delete', () => {
         assert.deepEqual((await call(tokens.ownerA, 'DELETE', `/api/storage/${up.body.storageId}`)).body, { ok: true });
     });
 
+
+    it('refuses with 409 while the shop uses the file as its payment QR (FEAT8)', async () => {
+        const up = await media(tokens.ownerA, pdf('qr'), `${tag}-qr.pdf`);
+        const tenantId = db.db.prepare('SELECT tenant_id FROM stored_files WHERE id = ?').get(up.body.storageId)?.tenant_id;
+        // The shop's table is made when the shop first runs; this business has not opened it.
+        db.db.exec(`CREATE TABLE IF NOT EXISTS shop_config (tenant_id INTEGER NOT NULL, mode TEXT NOT NULL,
+            settings TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, mode))`);
+        db.db.prepare(`INSERT INTO shop_config (tenant_id, mode, settings, updated_at) VALUES (?, 'order', ?, ?)
+                       ON CONFLICT (tenant_id, mode) DO UPDATE SET settings = excluded.settings`)
+            .run(tenantId, JSON.stringify({ payNow: true, qrMediaId: up.body.mediaId }), new Date().toISOString());
+        const refused = await call(tokens.ownerA, 'DELETE', `/api/storage/${up.body.storageId}`);
+        assert.equal(refused.status, 409);
+        assert.match(refused.body.errors[0], /shop uses it/);
+        db.db.prepare("DELETE FROM shop_config WHERE tenant_id = ? AND mode = 'order'").run(tenantId);
+    });
     it('refuses with 409 while a template uses the media as its header', async () => {
         const up = await media(tokens.ownerA, pdf('header'), `${tag}-header.pdf`);
         const template = await call(tokens.ownerA, 'POST', '/api/templates', {

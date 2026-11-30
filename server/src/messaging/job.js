@@ -63,6 +63,8 @@ export function messageJob({
     scheduledAt = null,
     idempotencyKey = null,
     interactive = null,
+    // What History and the live pages show instead of `text` (an OTP's code masked): the text itself is only sent.
+    historyText = null,
 }) {
     if (!Number.isInteger(Number(tenantId))) throw new MessageJobError('a job needs a tenantId');
     if (!Number.isInteger(Number(channelId))) throw new MessageJobError('a job needs a channelId');
@@ -88,6 +90,7 @@ export function messageJob({
         metadata,
         scheduledAt,
         interactive,
+        historyText,
         priority: priorityOf(messageType),
         idempotencyKey: idempotencyKey || autoKey({ channelId, messageType, recipient, text, media, campaignId }),
     };

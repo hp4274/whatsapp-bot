@@ -22,11 +22,13 @@ import { ConnectGate } from './core/connect-gate';
 import { LinkPopup } from './core/link-popup';
 import { ConfirmDialog } from './core/confirm-dialog';
 import { SendIsland } from './core/send-island';
+import { EMBEDDED } from './core/sender-extension';
 import { AdminNotifications } from './admin/admin-notifications';
 import { AdminWaiting } from './admin/admin-waiting';
 import { type AdminSection, sectionOfUrl } from './admin/admin-sections';
 import { Store, ThemeMode, isBare } from './core/store';
 import { rememberReferral } from './core/referral';
+import { installDatePicker } from './core/date-picker';
 import { type Guide, GUIDES, guideFor } from './core/guides';
 import { PageGuide } from './core/page-guide';
 
@@ -207,6 +209,23 @@ export class App {
   constructor() {
     // A marketer's link can land on any page; the code waits for the visitor's request for an account.
     rememberReferral(location.search);
+    // Every date and time field's pop-up in the theme (the browser's own cannot be styled): core/date-picker.ts.
+    installDatePicker();
+    // In the Wuzie Sender popup the theme toggle is the extension's (extension/popup.js posts it to this frame).
+    if (EMBEDDED) {
+      window.addEventListener('message', (event) => {
+        const mode = event.data?.type === 'wuzie:theme' ? event.data.mode : null;
+        if (event.source !== window.parent || (mode !== 'light' && mode !== 'dark')) return;
+        // From the popup's theme button: the same wave as here, from that button (x/y in this frame, so above it).
+        const { x, y } = event.data;
+        const from = Number.isFinite(x) && Number.isFinite(y) ? new MouseEvent('click', { clientX: x, clientY: y }) : undefined;
+        this.store.setTheme(mode, from);
+      });
+      // Which page is showing, so the popup marks its tab (Send goes straight to the campaign's report).
+      this.router.events
+        .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd), takeUntilDestroyed())
+        .subscribe((event) => window.parent.postMessage({ type: 'wuzie:page', path: event.urlAfterRedirects }, '*'));
+    }
     // A 402 means /me is stale: re-read it, so a renewal (which re-reads it too) can lift the banner.
     effect(() => {
       if (this.auth.blocked()) untracked(() => this.auth.refresh());
@@ -278,6 +297,9 @@ export class App {
       )
       .subscribe(() => this.closeNav());
   }
+
+  /** Shown inside the Wuzie Sender panel on WhatsApp Web: the page without the shell. */
+  protected readonly embedded = EMBEDDED;
 
   /** The landing page and the sign-in screen are full-bleed: no sidebar, no content panel. */
   protected readonly bare = toSignal(

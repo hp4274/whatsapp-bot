@@ -227,8 +227,7 @@ export class StorageStore {
     /** Why this file cannot be deleted right now, or null. Plain words: they reach the operator. */
     inUse(row) {
         if (!row.media_id) return null;
-        // Both are exact-match columns, so no JSON scan is needed. Auto-reply
-        // media lives inside JSON config and is not checked: it falls back to text-only.
+        // Campaigns and templates by column; the shop and auto replies inside their JSON settings, below.
         const campaign = this.db.prepare(
             `SELECT name, status FROM campaigns WHERE tenant_id = ? AND media_id = ?
              AND status IN ('draft', 'scheduled', 'running', 'paused') LIMIT 1`)
@@ -238,7 +237,28 @@ export class StorageStore {
         }
         const template = this.db.prepare('SELECT name FROM templates WHERE tenant_id = ? AND header_media_id = ? LIMIT 1')
             .get(this.tenantId, row.media_id);
-        return template ? `It is the header of the template "${template.name}". Remove it from the template first.` : null;
+        if (template) return `It is the header of the template "${template.name}". Remove it from the template first.`;
+        // The shop's payment QR and product pictures, and auto replies' pictures: deleting one broke checkout and
+        // replies with no warning (FEAT8). Those live in JSON settings, so a text match on the id (ids are random).
+        const like = `%${row.media_id}%`;
+        const has = (sql, ...args) => {
+            try {
+                return this.db.prepare(sql).get(...args);
+            } catch {
+                return null; // that module's table is not on this database
+            }
+        };
+        const product = has("SELECT name FROM shop_items WHERE tenant_id = ? AND media_id = ? AND active = 1 LIMIT 1", this.tenantId, row.media_id);
+        if (product) return `It is the picture of "${product.name}" in your shop. Change the picture there first.`;
+        if (has('SELECT 1 FROM shop_config WHERE tenant_id = ? AND settings LIKE ? LIMIT 1', this.tenantId, like)) {
+            return 'Your shop uses it (the payment QR, say). Change it in the shop settings first.';
+        }
+        const rule = has('SELECT keyword FROM auto_replies WHERE tenant_id = ? AND config LIKE ? LIMIT 1', this.tenantId, like);
+        if (rule) return `The auto reply "${rule.keyword}" sends it. Remove it from that reply first.`;
+        if (has('SELECT 1 FROM autoreply_settings WHERE tenant_id = ? AND settings LIKE ? LIMIT 1', this.tenantId, like)) {
+            return 'Your welcome or away message sends it. Remove it there first.';
+        }
+        return null;
     }
 
     remove(row) {

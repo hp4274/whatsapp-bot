@@ -83,7 +83,7 @@
       </p>
 
       <div class="link-actions">
-        <button type="button" class="btn danger" (click)="disconnect('unlink')" [disabled]="disconnecting()">
+        <button type="button" class="btn danger" (click)="unlink.emit()" [disabled]="disconnecting()">
           @if (disconnecting()) {
             <span class="spinner"></span>Unlinking…
           } @else {

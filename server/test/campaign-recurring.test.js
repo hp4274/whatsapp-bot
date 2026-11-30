@@ -37,6 +37,12 @@ const waitFor = async (predicate, timeoutMs = 6000) => {
 };
 
 describe('nextRun', () => {
+    it('steps months from the series start, so the 31st comes back after February (SND10)', () => {
+        const start = '2026-01-31T09:00:00Z';
+        assert.equal(nextRun(start, 'month', new Date('2026-02-01T00:00:00Z')).toISOString(), '2026-02-28T09:00:00.000Z');
+        assert.equal(nextRun(start, 'month', new Date('2026-03-01T00:00:00Z')).toISOString(), '2026-03-31T09:00:00.000Z');
+    });
+
     const now = new Date('2026-03-10T12:00:00Z');
     it('steps a day, a week or a month past now, skipping missed runs', () => {
         assert.equal(nextRun('2026-03-10T09:00:00Z', 'day', now).toISOString(), '2026-03-11T09:00:00.000Z');

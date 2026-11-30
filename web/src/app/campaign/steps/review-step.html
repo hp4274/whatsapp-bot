@@ -142,7 +142,90 @@
 
 </section>
 
-@if (numbers().length > 1) {
+<!-- Send with: WhatsApp Web through the extension, or a linked number. WhatsApp Web hides Send from and When below. -->
+<section class="card panel" aria-labelledby="send-with-title">
+  <div class="ph">
+    <span class="badge"><i class="ti ti-send" aria-hidden="true"></i></span>
+    <div>
+      <h3 id="send-with-title">Send with</h3>
+      <p class="muted">
+        {{ embedded ? 'This WhatsApp Web, one message at a time with a safe gap' : 'Your WhatsApp Web on this computer, or a number linked to Wuzie' }}
+      </p>
+    </div>
+  </div>
+
+  <!-- In the Wuzie Sender popup it always sends from that WhatsApp Web, like WaSender: no choice to make. -->
+  @if (!embedded) {
+  <div class="seg two" role="radiogroup" aria-label="Send with">
+    <button
+      type="button"
+      role="radio"
+      class="opt"
+      [class.on]="viaWeb()"
+      [attr.aria-checked]="viaWeb()"
+      (click)="sendWith.set('web')"
+    >
+      <i class="ti ti-brand-chrome" aria-hidden="true"></i><strong>WhatsApp Web</strong>
+      <small>While this browser is open</small>
+    </button>
+    <button
+      type="button"
+      role="radio"
+      class="opt"
+      [class.on]="!viaWeb()"
+      [attr.aria-checked]="!viaWeb()"
+      (click)="sendWith.set('number')"
+    >
+      <i class="ti ti-qrcode" aria-hidden="true"></i><strong>Linked number</strong>
+      <small>{{ canSendNow() ? 'Runs on our server, computer off too' : 'No number connected' }}</small>
+    </button>
+  </div>
+  }
+
+  @if (viaWeb()) {
+    @if (!extension.installed()) {
+      <div class="install enter">
+        <p class="install-head">
+          <i class="ti ti-puzzle" aria-hidden="true"></i>
+          <strong>Add Wuzie Sender to Chrome</strong>
+        </p>
+        <ol>
+          <li><a [href]="downloadUrl" download>Download Wuzie Sender</a> and unzip it.</li>
+          <li>Open <code>chrome://extensions</code>, switch on <em>Developer mode</em>, and choose <em>Load unpacked</em> with the unzipped folder.</li>
+          <li>Reload this page. Send opens here once Chrome has it.</li>
+        </ol>
+        <div class="install-acts">
+          <a class="btn primary sm" [href]="downloadUrl" download>
+            <i class="ti ti-download" aria-hidden="true"></i> Download
+          </a>
+          <button type="button" class="btn sm" (click)="reload()">
+            <i class="ti ti-refresh" aria-hidden="true"></i> I've added it
+          </button>
+        </div>
+      </div>
+    } @else {
+      <p class="muted web-note">
+        <i class="ti ti-device-laptop" aria-hidden="true"></i>
+        <span>
+          Sends now, from the WhatsApp Web tab on this computer, with a random gap between messages that grows
+          with the list (10 to 90 s). Keep the tab open: closing it pauses the send, and it carries on when you
+          open it again.
+        </span>
+      </p>
+      @if (d.interactive()) {
+        <p class="muted web-note">
+          <i class="ti ti-hand-click" aria-hidden="true"></i>
+          <span>
+            Buttons, lists and carousels go as WhatsApp's own tappable messages, each after a few seconds of
+            "typing…". If WhatsApp refuses one, that person shows as failed with the reason.
+          </span>
+        </p>
+      }
+    }
+  }
+</section>
+
+@if (numbers().length > 1 && !viaWeb()) {
   <section class="card panel" aria-labelledby="send-from-title">
     <div class="ph">
       <span class="badge"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i></span>
@@ -212,6 +295,7 @@
   </section>
 }
 
+@if (!viaWeb()) {
 <section class="card panel">
   <div class="ph">
     <span class="badge"><i class="ti ti-calendar-event" aria-hidden="true"></i></span>
@@ -478,6 +562,7 @@
     </p>
   }
 </section>
+}
 
 @if (missingNote(); as note) {
   <p class="banner">
@@ -498,7 +583,7 @@
     [wide]="true"
     tone="primary"
     [heading]="now ? 'Start this campaign?' : 'Schedule this campaign?'"
-    [text]="now && numberBusy() ? 'This number is already sending another campaign: they take turns.' : 'Check the details before it goes out.'"
+    [text]="viaWeb() ? 'WhatsApp Web opens and sends it from this computer. Keep that tab open until it finishes.' : now && numberBusy() ? 'This number is already sending another campaign: they take turns.' : 'Check the details before it goes out.'"
     [action]="now ? 'Yes, send now' : 'Yes, schedule it'"
     [busy]="busy()"
     (confirm)="send(true)"
@@ -519,10 +604,14 @@
       <div>
         <dt>From</dt>
         <dd>
-          @for (id of sendIds(); track id) {
-            <span class="chip">{{ fromLabel(id) }}@if (sharedIds().length) { · {{ shareOf(id) | number }} }</span>
-          } @empty {
-            Your WhatsApp number
+          @if (viaWeb()) {
+            WhatsApp Web on this computer
+          } @else {
+            @for (id of sendIds(); track id) {
+              <span class="chip">{{ fromLabel(id) }}@if (sharedIds().length) { · {{ shareOf(id) | number }} }</span>
+            } @empty {
+              Your WhatsApp number
+            }
           }
         </dd>
       </div>
@@ -550,7 +639,7 @@
     type="button"
     class="btn primary go"
     (click)="send()"
-    [disabled]="busy() || blockers().length > 0 || (d.scheduleMode() === 'now' && !canSendNow())"
+    [disabled]="busy() || blockers().length > 0 || ((viaWeb() || d.scheduleMode() === 'now') && !readyNow())"
   >
     @let mode = d.scheduleMode();
     @if (busy()) {
@@ -579,6 +668,10 @@
 </div>
 @if (blockers().length) {
   <p class="muted hint">{{ blockers()[0] }}</p>
+} @else if (viaWeb()) {
+  @if (webBlocker(); as why) {
+    <p class="muted hint">{{ why }}</p>
+  }
 } @else if (d.scheduleMode() === 'now' && !canSendNow()) {
   <p class="muted hint">Link a WhatsApp number to send now - or schedule it instead.</p>
 } @else if (d.scheduleMode() === 'now' && numberBusy()) {

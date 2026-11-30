@@ -35,7 +35,7 @@ export function alertSignature(body, secret, previousSecret = '', timestampMs = 
 export function createOpsAlerts({
     url = process.env.OPS_ALERT_WEBHOOK, secret = process.env.OPS_ALERT_SECRET,
     previousSecret = process.env.OPS_ALERT_SECRET_PREVIOUS, audit = () => {}, log = rootLogger,
-    fetch = globalThis.fetch, now = () => Date.now(), timeoutMs = 10_000,
+    fetch = globalThis.fetch, now = () => Date.now(), timeoutMs = 10_000, retryMs = 5_000,
 } = {}) {
     const lastByKey = new Map(); // `${kind}:${tenantId}:${channelId}` -> ms of the last POST
     let sent = []; // ms of each POST in the last hour (platform limit)
@@ -112,7 +112,10 @@ export function createOpsAlerts({
         }
         lastByKey.set(key, t);
         sent.push(t);
-        return post(payload);
+        // One more try a little later; still failing, the hour's slot is freed so the next one is not held back (OPS1).
+        const ok = await post(payload) || (await new Promise((resolve) => setTimeout(resolve, retryMs)), await post(payload));
+        if (!ok) lastByKey.delete(key);
+        return ok;
     };
 
     return { raise, tick, heldBack: () => ({ ...held }) };

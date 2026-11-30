@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 
-import { BRAKES, LEVELS, deliveryBrakes } from '../src/campaign/humanize.js';
+import { BRAKES, COMPLAINT_WORDS, LEVELS, deliveryBrakes } from '../src/campaign/humanize.js';
 import { CampaignManager } from '../src/campaign/manager.js';
 import { DEFAULT_SENDING, DailyQuota } from '../src/campaign/safety.js';
 import { Channels } from '../src/channels.js';
@@ -309,5 +309,18 @@ describe('health-aware routing', () => {
         assert.ok(quotaLeft(t, channel(2), null, {}, {}) >= 0);
         assert.equal(one.safetyEvents().length, 0, 'a restriction is the number\'s own state, not someone complaining');
         db.close();
+    });
+});
+
+describe('what counts as a spam report (IN3)', () => {
+    it('is a complaint aimed at us, not an address, a lab report or a blocked card', () => {
+        for (const text of ['Flat 12, B Block, Sector 15, Noida', 'C-Block Janakpuri', 'Please send my blood test report',
+            'My card got blocked', 'report card kab milega']) {
+            assert.equal(COMPLAINT_WORDS.test(text), false, text);
+        }
+        for (const text of ['this is spam', 'I will report you', 'blocking you now', 'reported this number',
+            'stop messaging me', 'I am going to block', 'scam hai ye']) {
+            assert.equal(COMPLAINT_WORDS.test(text), true, text);
+        }
     });
 });

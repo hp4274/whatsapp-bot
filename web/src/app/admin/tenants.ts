@@ -290,6 +290,14 @@ export class TenantsView {
     this.openSettings(tenant, 'plan');
   }
 
+  /** Suspend asks first (ADM3): it signs the whole team out and disconnects every number at once. */
+  protected readonly suspendTarget = signal<Tenant | null>(null);
+
+  protected askSuspend(tenant: Tenant) {
+    this.menuId.set(null);
+    this.suspendTarget.set(tenant);
+  }
+
   protected toggleStatus(tenant: Tenant) {
     const next = tenant.status === 'active' ? 'suspended' : 'active';
     this.menuId.set(null);

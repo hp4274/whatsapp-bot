@@ -1,5 +1,7 @@
 #!/bin/bash
 # Production update. Run on the server as the app's user: sudo -u whatsapp bash /var/www/whatsapp-bot/scripts/deploy.sh
+#   ... deploy.sh --rollback   back to the commit before the last deploy (code only; the database snapshot taken
+#                              before it is named at the end, to put back by hand if a migration went wrong).
 set -e
 
 APP_DIR=/var/www/whatsapp-bot
@@ -18,10 +20,33 @@ main() {
     exit 1
   fi
 
-  echo "Pulling latest git changes..."
+  # Where the data lives (.env may move it), for the snapshot below.
+  local data_dir
+  data_dir=$(grep -E '^WHATSAPP_SENDER_HOME=' .env 2>/dev/null | cut -d= -f2-)
+  data_dir=${data_dir:-$HOME/.whatsapp_sender_web}
+
   local before
   before=$(git rev-parse HEAD)
-  git pull
+  if [ "${1:-}" = "--rollback" ]; then
+    local previous
+    previous=$(cat .deploy-previous 2>/dev/null || true)
+    [ -n "$previous" ] || { echo "ERROR: no earlier deploy recorded (.deploy-previous)." >&2; exit 1; }
+    echo "Rolling back $(git rev-parse --short HEAD) -> $(git rev-parse --short "$previous")..."
+    git reset --hard "$previous"
+  else
+    # Before anything changes (OPS7): the commit to roll back to, and the database as it is, consistent while the
+    # server runs (SQLite's online backup). A release whose migration goes wrong can then be undone.
+    echo "$before" > .deploy-previous
+    if [ -f "$data_dir/messages.db" ]; then
+      echo "Snapshot of the database before this deploy..."
+      node --input-type=module -e "import { DatabaseSync, backup } from 'node:sqlite';
+        const db = new DatabaseSync(process.argv[1], { readOnly: true }); await backup(db, process.argv[2]); db.close();" \
+        "$data_dir/messages.db" "$data_dir/messages.db.pre-deploy" \
+        || echo "WARNING: the database snapshot failed; deploying without one."
+    fi
+    echo "Pulling latest git changes..."
+    git pull
+  fi
   if [ "$before" = "$(git rev-parse HEAD)" ]; then
     echo "Already up to date at $(git rev-parse --short HEAD): restarting anyway."
   else
@@ -42,8 +67,15 @@ main() {
   web_tree=$(git rev-parse HEAD:web)
   if [ "$(cat web/dist/.web-tree 2>/dev/null)" != "$web_tree" ]; then
     echo "Building frontend..."
+    # The build deletes the old page files, and a tab opened before the deploy loads them on its next page: they
+    # stay beside the new ones (names are content hashes, so they never collide) (OPS7).
+    local kept
+    kept=$(mktemp -d)
+    cp web/dist/web/browser/*.js "$kept"/ 2>/dev/null || true
     npm --prefix web ci
     npm run build
+    cp -n "$kept"/*.js web/dist/web/browser/ 2>/dev/null || true
+    rm -rf "$kept"
     echo "$web_tree" > web/dist/.web-tree
   else
     echo "web/ unchanged: keeping the current build."

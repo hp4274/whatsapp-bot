@@ -158,6 +158,9 @@ export class OpsAudit {
         if (page.users) this.users.set(page.users);
         this.next.set(page.nextBefore);
         this.loading.set(false);
+        // A search that read its share of rows before filling the page: carry on into older ones, as the sentinel,
+        // still in view, will not fire again (ADM7).
+        if (page.nextBefore && page.logs.length < PAGE) this.loadMore();
       },
       error: (err: Error) => {
         if (seq !== this.seq) return;

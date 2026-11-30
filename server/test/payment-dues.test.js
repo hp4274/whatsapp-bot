@@ -114,6 +114,19 @@ describe('payment dues', () => {
         assert.ok(isha.contactId, 'the contact is made from the phone');
     });
 
+
+    it('a row with no invoice or date updates that customer\'s open due, even uploaded on another day (MOD2)', async () => {
+        const rows = [{ Name: 'Om', Phone: '9800000388', Remaining: '700' }];
+        assert.deepEqual((await importSheet(rows)).body.saved, { created: 1, updated: 0, skipped: 0 });
+        const om = () => db.db.prepare("SELECT COUNT(*) AS n FROM business_objects WHERE type = 'payment' AND json_extract(metadata, '$.phone') = '919800000388'").get().n;
+        // Next week's upload: still one due, not two.
+        const mine = (await dues()).dues.find((d) => d.metadata.phone === '919800000388');
+        db.db.prepare('UPDATE business_objects SET reference = ? WHERE id = ?').run('919800000388:2020-01-01', mine.id);
+        assert.deepEqual((await importSheet([{ ...rows[0], Remaining: '650' }])).body.saved, { created: 0, updated: 1, skipped: 0 });
+        assert.equal(om(), 1);
+        assert.equal((await dues()).dues.find((d) => d.metadata.phone === '919800000388').data.amount, 650);
+        state.objects.remove(mine.id); // the usage line below counts the others
+    });
     it('uses the business message and adds the UPI link', async () => {
         assert.equal((await call(owner, 'PUT', '/api/payment-reminders/settings', { upiId: 'not a upi' })).status, 400);
         const saved = await call(owner, 'PUT', '/api/payment-reminders/settings', {
@@ -168,6 +181,21 @@ describe('payment dues', () => {
         assert.equal(dev.metadata.reminders, 3);
     });
 
+
+    it('a due reminded by hand today gets no automatic copy the same day (MOD1)', async () => {
+        const today = localNow(state.channel?.timezone).date;
+        const res = await call(owner, 'POST', '/api/payment-reminders/send', {
+            reminders: [{ name: 'Ira', phone: '9800000377', remaining: '500', dueDate: today.split('-').reverse().join('/') }],
+        });
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        for (let i = 0; i < 100 && sentTo('919800000377').length < 1; i += 1) await new Promise((resolve) => setTimeout(resolve, 30));
+        assert.equal(sentTo('919800000377').length, 1, 'the hand-sent one');
+        await sweep.run(state, at(0));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(sentTo('919800000377').length, 1, 'no second copy from the sweep');
+        const mine = (await dues()).dues.find((d) => d.metadata.phone === '919800000377');
+        state.objects.remove(mine.id); // the usage line below counts the others
+    });
     it('a customer\'s PAID claims the due, thanks them, tells the owner and pauses reminders', async () => {
         await say('919800000302', 'Paid');
         assert.equal(sentTo('919800000302').at(-1), "Thanks, we'll confirm your payment shortly.");

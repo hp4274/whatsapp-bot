@@ -242,6 +242,7 @@ describe('CampaignDraft.save', () => {
 
   it('creates once, then updates the same campaign', () => {
     const { draft, campaignsApi } = setup();
+    campaignsApi.get.mockImplementation((id: number) => of({ campaign: campaign({ id, status: 'draft' }) }));
     draft.save().subscribe();
     expect(campaignsApi.create).toHaveBeenCalledTimes(1);
     expect(draft.editingId()).toBe(11);
@@ -251,6 +252,15 @@ describe('CampaignDraft.save', () => {
     draft.save().subscribe();
     expect(campaignsApi.create).toHaveBeenCalledTimes(1);
     expect(campaignsApi.update).toHaveBeenCalledWith(11, expect.anything());
+  });
+
+  it('makes a new campaign once the saved one was started elsewhere, instead of failing every save (WEB8)', () => {
+    const { draft, campaignsApi } = setup();
+    draft.save().subscribe();
+    campaignsApi.get.mockImplementation((id: number) => of({ campaign: campaign({ id, status: 'running' }) }));
+    draft.save().subscribe();
+    expect(campaignsApi.update).not.toHaveBeenCalled();
+    expect(campaignsApi.create).toHaveBeenCalledTimes(2);
   });
 
   it("saves an uploaded file's people to the contact book with the final country code", () => {

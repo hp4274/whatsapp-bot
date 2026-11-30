@@ -35,8 +35,14 @@ export function registerTemplateAdmin(admin, { db, tenancy, policy, audit }) {
         const note = String(req.body?.note ?? '').trim();
         if (verdict === 'reject' && !note) return res.status(400).json({ errors: ['Say why the template is rejected so the business can fix it.'] });
         try {
-            const template = new TemplateStore(db.forTenant(Number(req.params.id)))
-                .setReview(req.params.templateId, verdict === 'approve' ? 'approved' : 'rejected', note);
+            const store = new TemplateStore(db.forTenant(Number(req.params.id)));
+            // Changed since the admin read it: the decision would land on wording nobody saw (ADM4).
+            const seen = req.body?.updatedAt;
+            const now = store.get?.(req.params.templateId);
+            if (seen && now && now.updatedAt && now.updatedAt !== seen) {
+                return res.status(409).json({ errors: ['This template was changed since you opened it. Read the new wording, then decide.'] });
+            }
+            const template = store.setReview(req.params.templateId, verdict === 'approve' ? 'approved' : 'rejected', note);
             audit(req, `template.${verdict}`, `template:${template.id}`, note || template.name);
             return res.json({ template });
         } catch (err) {

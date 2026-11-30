@@ -317,3 +317,21 @@ it('values and files sealed before key ids still open', async () => {
     assert.equal(decrypt(sealed), 'x', 'tried against the previous key too');
     assert.equal(decryptBuffer(legacy).toString(), 'legacy');
 });
+
+it('with the flag off, login files stay plaintext but are written whole, through a temp file (TR8)', async () => {
+    const { useEncryptedAuthState } = await import('../src/transports/encryptedAuth.js');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wsender-plain-auth-'));
+    try {
+        const { state, saveCreds } = await useEncryptedAuthState(folder, { seal: false });
+        await saveCreds();
+        await state.keys.set({ 'pre-key': { 1: { public: Buffer.from('a'), private: Buffer.from('b') } } });
+        const creds = fs.readFileSync(path.join(folder, 'creds.json'));
+        assert.equal(fileKeyId(path.join(folder, 'creds.json')).encrypted, false, 'readable by Baileys as before');
+        assert.ok(JSON.parse(creds.toString('utf8')).noiseKey, 'a whole creds.json');
+        assert.deepEqual(fs.readdirSync(folder).filter((f) => f.endsWith('.tmp')), [], 'no temp file left');
+        const again = await useEncryptedAuthState(folder, { seal: false });
+        assert.equal(again.state.creds.noiseKey.public.length, state.creds.noiseKey.public.length, 'and it reads back');
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
+});

@@ -75,7 +75,20 @@ function pick(row, keys) {
  * Shared by both importers: normalise, validate, de-duplicate.
  * @returns {{contacts: Array, errors: string[], duplicates: number}}
  */
+/**
+ * The most rows one contact file brings in, as the campaign importer (campaign/importer.js MAX_ROWS): a 200,000-row
+ * sheet was parsed and saved row by row in one request, freezing the server for every business (FEAT13).
+ */
+export const MAX_IMPORT_ROWS = 50_000;
+const capRows = (rows) => {
+    if (rows.length > MAX_IMPORT_ROWS) {
+        throw new Error(`A file can bring in at most ${MAX_IMPORT_ROWS.toLocaleString('en-IN')} contacts; this one has ${rows.length.toLocaleString('en-IN')} rows. Split it into smaller files.`);
+    }
+    return rows;
+};
+
 export function rowsToContacts(rows, defaultCountryCode = '') {
+    capRows(rows);
     const result = { contacts: [], errors: [], duplicates: 0, detectedVariables: [] };
     const seen = new Set();
     const variables = new Set();
@@ -145,11 +158,28 @@ function spellOutIntegers(sheet) {
     }
 }
 
+/**
+ * Date cells as ISO (YYYY-MM-DD), from the serial number: Excel's own "m/d/yy" text read 5 March as 3 May on an Indian
+ * sheet, and any day past the 12th as nothing, so birthdays went out on the wrong day or never (MOD3). As
+ * paymentReminders.js does for due dates. The workbook must be read with `cellNF: true` (the cell's format).
+ */
+function isoDateCells(XLSX, sheet) {
+    const { SSF } = XLSX.default ?? XLSX;
+    for (const [ref, cell] of Object.entries(sheet)) {
+        if (ref.startsWith('!') || cell?.t !== 'n' || !cell.z || !SSF.is_date(cell.z)) continue;
+        const d = SSF.parse_date_code(cell.v);
+        if (d) cell.w = `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+    }
+}
+
 export async function importXlsx(buffer, defaultCountryCode = '') {
     const XLSX = await import('xlsx');
-    const book = XLSX.read(buffer, { type: 'buffer' });
+    const book = XLSX.read(buffer, { type: 'buffer', cellNF: true });
     const sheetName = book.SheetNames[0];
-    if (sheetName) spellOutIntegers(book.Sheets[sheetName]);
+    if (sheetName) {
+        spellOutIntegers(book.Sheets[sheetName]);
+        isoDateCells(XLSX, book.Sheets[sheetName]);
+    }
     if (!sheetName) return { contacts: [], errors: ['workbook has no sheets'], duplicates: 0, detectedVariables: [] };
     const records = XLSX.utils.sheet_to_json(book.Sheets[sheetName], { defval: '', raw: false });
     return rowsToContacts(records, defaultCountryCode);
@@ -193,9 +223,12 @@ export async function parseTable(filename, buffer) {
     let table;
     if (/\.xlsx?$|\.xlsm$/i.test(filename)) {
         const XLSX = await import('xlsx');
-        const book = XLSX.read(buffer, { type: 'buffer' });
+        const book = XLSX.read(buffer, { type: 'buffer', cellNF: true });
         const sheet = book.Sheets[book.SheetNames[0]];
-        if (sheet) spellOutIntegers(sheet);
+        if (sheet) {
+            spellOutIntegers(sheet);
+            isoDateCells(XLSX, sheet);
+        }
         table = sheet ? XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false }) : [];
     } else {
         table = parseCsv(buffer.toString('utf8'));
@@ -300,6 +333,7 @@ export function resolveMapping(headers, mapping) {
 
 /** Rows to contacts under an explicit mapping: same validation as the importer. */
 export function mappedRowsToContacts(rows, mapping, defaultCountryCode = '') {
+    capRows(rows);
     const result = { contacts: [], errors: [], duplicates: 0, detectedVariables: [] };
     const seen = new Set();
     rows.forEach((cells, index) => {

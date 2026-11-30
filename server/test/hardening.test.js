@@ -77,11 +77,14 @@ describe('security headers', () => {
         for (const url of ['/api/health', '/api/nope']) {
             const { headers } = await call(null, 'GET', url);
             assert.equal(headers.get('x-content-type-options'), 'nosniff', url);
-            assert.equal(headers.get('x-frame-options'), 'DENY');
             assert.ok(headers.get('referrer-policy'));
+            // Lets the dashboard load inside WhatsApp Web (COEP require-corp), for the extension's popup.
+            assert.equal(headers.get('cross-origin-embedder-policy'), 'credentialless');
+            assert.equal(headers.get('cross-origin-resource-policy'), 'cross-origin');
             assert.equal(headers.get('x-powered-by'), null);
             const csp = headers.get('content-security-policy');
-            assert.match(csp, /frame-ancestors 'none'/);
+            // Framed only by itself and the Wuzie Sender popup (an extension page inside WhatsApp Web).
+            assert.match(csp, /frame-ancestors 'self' chrome-extension: https:\/\/web\.whatsapp\.com(;|$)/);
             assert.match(csp, /style-src [^;]*https:\/\/fonts\.googleapis\.com/);
             assert.match(csp, /font-src [^;]*https:\/\/fonts\.gstatic\.com/);
             assert.equal(headers.get('strict-transport-security'), null, 'no HSTS over plain http');

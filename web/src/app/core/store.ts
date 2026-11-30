@@ -273,8 +273,13 @@ export class Store {
 
     source.addEventListener('hello', (event) => {
       this.zone.run(() => {
-        // A reconnect: anything that changed while the stream was down was never heard, so pages reload once.
-        if (this.refusals > 0 || this.everOpened) this.notify('*');
+        // A reconnect: anything that changed while the stream was down was never heard, so pages reload once, and so
+        // do the engine's counts and History, or a run that ended meanwhile still read "Sending" (WEB9).
+        if (this.refusals > 0 || this.everOpened) {
+          this.notify('*');
+          this.refreshStats();
+          this.historyRevision.update((n) => n + 1);
+        }
         this.everOpened = true;
         this.refusals = 0;
         this.streamOnline.set(true);

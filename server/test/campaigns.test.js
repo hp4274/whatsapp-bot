@@ -157,6 +157,33 @@ describe('the audience', () => {
         assert.deepEqual(B.store.resolveAudience(campaign), []);
         assert.throws(() => B.store.start(campaign.id), /audience is empty/);
     });
+
+
+    it('a follow-up reaches everyone a shared campaign reached, on every number (SND5)', () => {
+        const own = A.store.create({ name: 'Shared src', body: 'hi', audience: [{ name: 'Asha', phone: '+919000000001' }] });
+        const copy = A.store.create({ name: 'Shared src', body: 'hi', audience: [{ name: 'Bobby', phone: '+919000000002' }] });
+        A.store.link(own.id, { shares: [{ channelId: 2, id: copy.id }] });
+        A.scoped.insert({ messageId: 'snd5-a', recipient: '919000000001', message: 'hi', status: 'SENT', campaignId: campaignKey(own.id) });
+        A.scoped.insert({ messageId: 'snd5-b', recipient: '919000000002', message: 'hi', status: 'SENT', campaignId: campaignKey(copy.id) });
+        const followUp = A.store.create({ name: 'Nudge', body: 'still there?', audience: { retarget: { campaignId: own.id, filter: 'unread' } } });
+        assert.deepEqual(A.store.resolveAudience(followUp).map((c) => c.phone).sort(), ['919000000001', '919000000002']);
+    });
+    it('reaches everyone past a page of 5,000, and a spread campaign\'s days never overlap (SND2)', () => {
+        const people = Array.from({ length: 5200 }, (_, i) => ({ phone: `+9191${String(i).padStart(8, '0')}`, name: `P${i}` }));
+        A.contacts.importMany(people, { tags: ['big'] });
+        const segment = A.contacts.saveSegment({ name: 'Big', filter: { tags: ['big'] } });
+        for (const campaign of [
+            A.store.create({ name: 'Big filter', body: 'hi', audience: { tags: ['big'] } }),
+            A.store.create({ name: 'Big segment', body: 'hi', segmentId: segment.id }),
+        ]) {
+            assert.equal(A.store.resolveAudience(campaign).length, 5200);
+            const day1 = A.store.resolveAudience(campaign, { offset: 0, limit: 100 }).map((c) => c.phone);
+            const day2 = A.store.resolveAudience(campaign, { offset: 100, limit: 100 }).map((c) => c.phone);
+            assert.equal(day2.length, 100);
+            assert.equal(day1.filter((p) => day2.includes(p)).length, 0, 'day 2 is not day 1 again');
+            assert.equal(A.store.resolveAudience(campaign, { offset: 5100, limit: 500 }).length, 100);
+        }
+    });
 });
 
 describe('the message', () => {

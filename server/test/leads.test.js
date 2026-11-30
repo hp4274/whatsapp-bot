@@ -65,9 +65,12 @@ describe('leads', () => {
         assert.deepEqual(outbox.map((m) => m.to), ['asha@shop.test', 'team@wuzie.test']);
         assert.equal(outbox[1].replyTo, 'asha@shop.test');
         assert.ok(outbox[1].html.includes('https://app.wuzie.test/admin/leads'));
-        assert.ok(outbox[0].html.includes('Asha &lt;Sarees&gt;') && !outbox[0].html.includes('<Sarees>'), 'what a visitor typed is escaped');
-        assert.ok(outbox[0].text.includes('Asha <Sarees>'));
-        assert.equal((await call(null, 'POST', '/api/leads', { ...lead, message: 'again', source: 'login' })).status, 201);
+        // A stranger's words lose markup and links before Wuzie writes them anywhere (SEC2).
+        assert.ok(outbox[0].text.includes('Asha Sarees') && !outbox[0].html.includes('<Sarees>'));
+        outbox.length = 0;
+        assert.equal((await call(null, 'POST', '/api/leads', { ...lead, message: 'again', source: 'login', phone: '+91 90000 00000',
+            name: 'Verify at https://evil.example/x' })).status, 201);
+        assert.ok(!outbox[0].text.includes('evil.example') && !outbox[0].text.includes('https:'), 'no link a stranger typed');
         // A bot filling the hidden box is answered the same and nothing is kept.
         assert.equal((await call(null, 'POST', '/api/leads', { ...lead, email: 'bot@x.test', website: 'x' })).status, 201);
         // Five requests a burst from one address, then one a minute.

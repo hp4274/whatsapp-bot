@@ -16,6 +16,7 @@ import { filter, map } from 'rxjs';
 import { localZone } from '../channels/channel-meta';
 import { ChannelsApi } from './api';
 import { Auth } from './auth';
+import { SENDER_DOWNLOAD_URL, SenderExtension } from './sender-extension';
 import { Store } from './store';
 
 /** The page a business can still open before it has a number: linking one, and adding one. */
@@ -42,8 +43,11 @@ export class ConnectGate {
   private readonly channelsApi = inject(ChannelsApi);
   private readonly router = inject(Router);
   private readonly store = inject(Store);
+  private readonly extension = inject(SenderExtension);
 
   readonly signOut = output<void>();
+
+  protected readonly downloadUrl = SENDER_DOWNLOAD_URL;
 
   /** Whether any number was ever linked; null until the list answers (and on an error, so it fails open). */
   private readonly linked = signal<boolean | null>(null);
@@ -73,8 +77,13 @@ export class ConnectGate {
   private readonly checksPick = computed(
     () => this.auth.channelId() !== null && !!this.auth.tenantId() && !this.auth.blocked(),
   );
+  /** Wuzie Sender installed is the other way to send (from WhatsApp Web), so it opens the app without a linked number. */
   protected readonly open = computed(
-    () => this.applies() && this.linked() === false && !OPEN_PAGES.some((p) => this.url().startsWith(p)),
+    () =>
+      this.applies() &&
+      this.linked() === false &&
+      !this.extension.installed() &&
+      !OPEN_PAGES.some((p) => this.url().startsWith(p)),
   );
 
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');

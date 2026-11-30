@@ -144,10 +144,12 @@ export class InteractiveStore {
     }
 
     /** The most recent interactive message this number got inside the reply window. */
-    latestSend(recipient, { days = REPLY_WINDOW_DAYS } = {}) {
+    /** `channelId`: only what that number sent; a reply to another number is not an answer to it (IN6). */
+    latestSend(recipient, { days = REPLY_WINDOW_DAYS, channelId = null } = {}) {
         const row = this.db.prepare(`SELECT * FROM interactive_sends WHERE tenant_id = ? AND recipient = ? AND sent_at >= ?
+                                       AND (? IS NULL OR channel_id IS NULL OR channel_id = ?)
                                      ORDER BY sent_at DESC, id DESC LIMIT 1`)
-            .get(this.tenantId, String(recipient), isoAt(Date.now() - days * 86400000));
+            .get(this.tenantId, String(recipient), isoAt(Date.now() - days * 86400000), channelId, channelId);
         return row ? { ...row, interactive: parse(row.interactive, null) } : null;
     }
 
@@ -226,10 +228,17 @@ export class InteractiveStore {
 export async function handleInteractiveReply(state, saved, replyId = null) {
     const store = state.interactions;
     if (!store) return { handled: false };
-    const send = store.latestSend(saved.sender);
+    const send = store.latestSend(saved.sender, { channelId: state.channel?.id ?? null });
     if (!send?.interactive) return { handled: false };
     const option = matchReply(send.interactive, { body: saved.body, replyId });
     if (!option) return { handled: false };
+    // A typed "2" answers the buttons only while they are the last thing this number sent the person: after a bot
+    // menu, a shop list or any other message it answers that instead (IN6). A tap carries its id and always counts.
+    if (!replyId && state.db.db.prepare(
+        `SELECT 1 FROM messages WHERE tenant_id = ? AND recipient = ? AND direction = 'outbound' AND created_at > ?
+           AND message_id IS NOT ? LIMIT 1`).get(state.db.tenantId, saved.sender, send.sent_at, send.message_id ?? null)) {
+        return { handled: false };
+    }
 
     if (!store.recordClick({
         campaignId: send.campaign_id, recipient: saved.sender, option,

@@ -144,6 +144,24 @@ describe('plan management', () => {
         assert.equal((await call(sup, 'PUT', url, { amount: null })).status, 400, 'nothing to change on a priced plan');
     });
 
+    it('Renew moves a set end date one cycle on, and brings an ended plan back (BIL1)', async () => {
+        const url = `/api/admin/tenants/${tenantId}`;
+        await call(sup, 'PUT', `${url}/subscription`, { planKey: 'starter' });
+        const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+        await call(sup, 'PUT', `${url}/validity`, { validUntil: soon });
+        const renewed = await call(sup, 'PUT', `${url}/subscription`, { planKey: 'starter' });
+        assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+        const end = new Date(renewed.body.subscription.validUntil);
+        assert.ok(end > new Date(Date.now() + 28 * 86_400_000), `a month past the old end, not ${end.toISOString()}`);
+
+        await call(sup, 'PUT', `${url}/validity`, { validUntil: '2020-01-01' });
+        const back = await call(sup, 'PUT', `${url}/subscription`, { planKey: 'starter' });
+        assert.equal(back.body.subscription.state, 'active', 'renewing an ended plan starts it again');
+        assert.ok(new Date(back.body.subscription.validUntil) > new Date());
+        await call(sup, 'PUT', `${url}/validity`, { validUntil: null });
+        await new Promise((resolve) => setTimeout(resolve, 2100)); // the API's request burst refills for the next test
+    });
+
     it('bills monthly, quarterly or annually from the plan price, and counts the renewal from the start date', async () => {
         const { cycleAmount } = await import('../src/billing/store.js');
         assert.equal(cycleAmount(999, 'month', 'quarter'), 2997);
@@ -170,6 +188,53 @@ describe('plan management', () => {
         assert.equal(start.body.subscription.renewsAt, '2026-04-30T00:00:00.000Z');
         assert.equal((await call(sup, 'PUT', `${url}/start`, { startsAt: 'soon' })).status, 400);
         await call(sup, 'PUT', `${url}/cycle`, { cycle: 'month' });
+        await new Promise((resolve) => setTimeout(resolve, 2100)); // the API's request burst refills for the next test
+    });
+
+    it('an own plan made after a cancellation keeps the cancellation (BIL3)', async () => {
+        const made = await call(sup, 'POST', '/api/admin/tenants', {
+            name: 'Ending Biz', planKey: 'starter', trialDays: 0, owner: { email: 'end@ending.test', password: 'password123' },
+        });
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        const url = `/api/admin/tenants/${made.body.tenant.id}`;
+        assert.equal((await call(sup, 'DELETE', `${url}/subscription`)).body.subscription.cancelAtPeriodEnd, true);
+        const own = await call(sup, 'POST', `${url}/own-plan`);
+        assert.equal(own.status, 201, JSON.stringify(own.body));
+        assert.equal(own.body.subscription.cancelAtPeriodEnd, true, 'still ending at the period end');
+        await call(sup, 'DELETE', `${url}/subscription?immediate=true`);
+        await new Promise((resolve) => setTimeout(resolve, 2100)); // the API's request burst refills for the next test
+    });
+
+    it('a service taken off a plan leaves its businesses; a hand-given extra stays (BIL9)', async () => {
+        const made = await call(sup, 'POST', '/api/admin/tenants', {
+            name: 'Plan Follow', planKey: 'starter', trialDays: 0, owner: { email: 'pf@follow.test', password: 'password123' },
+        });
+        assert.equal(made.status, 201, JSON.stringify(made.body));
+        const id = made.body.tenant.id;
+        const starter = (await call(sup, 'GET', '/api/admin/billing/plans')).body.plans.find((p) => p.key === 'starter');
+        const [dropped] = starter.services;
+        const services = () => app.locals.tenancy.getTenant(id).services;
+        assert.ok(services().includes(dropped));
+        const without = await call(sup, 'PUT', '/api/admin/billing/plans/starter', { services: starter.services.filter((s) => s !== dropped) });
+        assert.equal(without.status, 200, JSON.stringify(without.body));
+        assert.ok(!services().includes(dropped), 'gone from the business too');
+        await call(sup, 'PUT', '/api/admin/billing/plans/starter', { services: starter.services });
+        assert.ok(services().includes(dropped), 'and back when the plan has it again');
+        await new Promise((resolve) => setTimeout(resolve, 2100)); // the API's request burst refills for the next test
+    });
+
+    it('switches one service against what is saved, not a stale list (ADM8)', async () => {
+        const made = await call(sup, 'POST', '/api/admin/tenants', {
+            name: 'Switch One', planKey: 'starter', trialDays: 0, owner: { email: 'one@switch.test', password: 'password123' },
+        });
+        const url = `/api/admin/tenants/${made.body.tenant.id}`;
+        const before = app.locals.tenancy.getTenant(made.body.tenant.id).services;
+        const [kept] = before;
+        await call(sup, 'PATCH', url, { removeServices: [kept] });
+        assert.ok(!app.locals.tenancy.getTenant(made.body.tenant.id).services.includes(kept));
+        await call(sup, 'PATCH', url, { addServices: [kept] });
+        assert.deepEqual([...app.locals.tenancy.getTenant(made.body.tenant.id).services].sort(), [...before].sort());
+        assert.equal((await call(sup, 'PATCH', url, { addServices: 'faq' })).status, 400);
         await new Promise((resolve) => setTimeout(resolve, 2100)); // the API's request burst refills for the next test
     });
 

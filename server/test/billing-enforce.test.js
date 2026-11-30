@@ -104,7 +104,8 @@ describe('message quota', () => {
         const { db, manager, own } = rig({}, { messagesPerMonth: 1 });
         const channel = { id: 1, status: 'active', capabilities: ['transactional_messages'] };
         const service = new MessageService(db, manager, channel, {
-            guard: (job) => manager.sendBlock?.(job.messageType) ?? manager.capBlock?.() ?? null,
+            // As the app wires it (app.js): the message's own type, so an auto reply meets the same refusal (BIL4).
+            guard: (job) => manager.sendBlock?.(job.messageType) ?? manager.capBlock?.(false, job.messageType) ?? null,
         });
         db.insert({ messageId: 'used', recipient: '919810000001', message: 'x', status: 'SENT' });
         const send = (key) => service.send({ messageType: 'transactional', recipient: '919810000002', text: 'hi', idempotencyKey: key });

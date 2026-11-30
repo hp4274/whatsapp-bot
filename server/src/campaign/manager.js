@@ -9,7 +9,7 @@
 
 import { ErrorCode, FRIENDLY, friendlyError, normalizeError } from '../messaging/errors.js';
 import { normalizeInteractive, personalizeInteractive } from '../messaging/interactive.js';
-import { renderMessage, withFallbacks } from './importer.js';
+import { fieldsOf, renderMessage, withFallbacks } from './importer.js';
 import { EventEmitter } from 'node:events';
 
 import {
@@ -41,6 +41,10 @@ const between = (min, max) => min + Math.random() * (max - min);
 const digits = (phone) => String(phone ?? '').replace(/\D/g, '');
 /** Someone is waiting on these: the daily cap counts them but never pauses the queue for them. */
 const QUOTA_EXEMPT = new Set(['auto_reply', 'transactional']);
+/** A campaign's (or quick bulk send's) row: what a Stop ends. */
+const isBulkRow = (item) => (item.messageType ?? 'campaign') === 'campaign';
+/** How long a reply or OTP that was waiting when the server restarted may still go out (restoreLoose). */
+const LOOSE_FRESH_MS = 30 * 60_000;
 /** Bulk: on a QR number it waits for the hourly and new-chat budgets. It goes out at night too (2026-11-19). */
 const HELD = new Set(HELD_TYPES);
 /** How often a daily-cap pause looks whether the budget has room again (it lifts itself). */
@@ -108,6 +112,8 @@ export class CampaignManager extends EventEmitter {
         this.worker = null;
         this.shuttingDown = false;
         this.inFlight = 0;
+        /** One-off messages that arrived while a Stop was finishing (#enqueueItem), put back by #reopenWhenIdle. */
+        this.parked = [];
 
         // Sending safety: a daily ceiling, and a gap between messages that
         // varies with how many are going out.
@@ -403,9 +409,11 @@ export class CampaignManager extends EventEmitter {
             if (cap?.expired) {
                 throw new SafetyError('Your subscription has ended, so nothing can be sent. Contact your provider to renew.', 402);
             }
-            if (cap && contacts.length > cap.left) {
-                throw new SafetyError(`This send has ${contacts.length} recipients, but your business has only ${cap.left} `
-                    + `messages left of its ${cap.period} cap of ${cap.cap}.`, 403);
+            // A carousel sent as one image per card is that many WhatsApp messages each, as the cap counts them (BIL7).
+            const each = block?.cards?.length && this.quota.tables?.().carouselImages === true ? 1 + block.cards.length : 1;
+            if (cap && contacts.length * each > cap.left) {
+                throw new SafetyError(`This send has ${contacts.length} recipients${each > 1 ? ` (${each} messages each)` : ''}, but your `
+                    + `business has only ${cap.left} messages left of its ${cap.period} cap of ${cap.cap}.`, 403);
             }
         }
         const bodies = versions ? versions.map((v) => v.body) : [template];
@@ -451,6 +459,7 @@ export class CampaignManager extends EventEmitter {
         let skippedNotOnWhatsapp = 0;
         let split = 0; // recipients given a version so far: the next one gets versions[split % n]
         const optedOut = new Set((this.db.getAllOptOuts?.() ?? []).map(digits));
+        const fields = fieldsOf(Array.isArray(contacts) ? contacts : []);
         // Contacts a reply rule muted ("not now, ask me in 30 days").
         const muted = new Set([...(this.db.bulkMutedPhones?.() ?? [])].map(digits));
         // Numbers the history already says are not on WhatsApp: looking them up again spends a new chat and is a ban
@@ -509,7 +518,7 @@ export class CampaignManager extends EventEmitter {
                     const pool = [body, ...rewordings];
                     body = pool[Math.floor(Math.random() * pool.length)];
                 }
-                let message = renderMessage(own || body, contact, fallbacks ?? {});
+                let message = renderMessage(own || body, contact, fallbacks ?? {}, fields);
                 // Rewritten here, before the row is written: a retry or a restart resends the stored text, same codes.
                 const tracked = tracking ? this.links.rewrite(message) : null;
                 if (tracked) message = tracked.text;
@@ -594,6 +603,7 @@ export class CampaignManager extends EventEmitter {
             timezone: job.timezone ?? null,
             partsSent: job.partsSent ?? 0,
         });
+        if (job.historyText) item.historyText = job.historyText;
         if (!this.#enqueueItem(item)) return null;
         if (this.#ofRun(item)) this.stats.total += 1;
         this.#emitStats();
@@ -611,7 +621,8 @@ export class CampaignManager extends EventEmitter {
      */
     restoreRun({ campaignId, jobs, sent = 0, failed = 0, notOnWhatsapp = 0, paused = false, pacing = 'balanced', join = false }) {
         if (join) return this.#rejoin(campaignId, jobs);
-        this.queue.reset();
+        // Replies and one-off sends already waiting stay: the run is put back beside them, never in their place.
+        this.queue.reset({ keepOneOff: true });
         this.pausedByQuota = false;
         this.resumeRefusal = null;
         this.stopReason = 'Stopped by operator';
@@ -642,6 +653,43 @@ export class CampaignManager extends EventEmitter {
         this.setPace(pacing, queued);
         if (paused) this.queue.pause();
         this.start();
+        return queued;
+    }
+
+    /**
+     * After a restart, the one-off messages that were waiting in memory (replies, OTPs, inbox replies, workflow steps,
+     * reminders) go back in the queue under their own ids, as restoreRun does for a campaign (TR1). One too old to
+     * still make sense (a reply or OTP after LOOSE_FRESH_MS, anything after a day) is cancelled with the reason,
+     * instead of reading "Queued" forever. Returns how many went back.
+     */
+    restoreLoose(now = Date.now()) {
+        const rows = this.db.db.prepare(
+            `SELECT * FROM messages WHERE tenant_id IS ? AND channel_id IS ? AND status IN (?, ?)
+               AND message_type IN ('auto_reply', 'transactional', 'workflow', 'reminder') ORDER BY rowid`)
+            .all(this.db.tenantId ?? null, this.db.channelId ?? null, Status.QUEUED, Status.SENDING);
+        let queued = 0;
+        for (const row of rows) {
+            const age = now - Date.parse(row.created_at);
+            const fresh = QUOTA_EXEMPT.has(row.message_type) ? LOOSE_FRESH_MS : 24 * 3600_000;
+            // An OTP's row holds its code masked, and the code has expired by the time it could go: the customer asks again.
+            if (!(age < fresh) || String(row.idempotency_key ?? '').startsWith('otp.')) {
+                this.db.updateStatus(row.message_id, Status.CANCELLED,
+                    { attempt: row.attempt, error: 'Not sent: the server restarted, and it was too late to send it then.' });
+                continue;
+            }
+            let payload = {};
+            try { payload = JSON.parse(row.payload ?? '{}') ?? {}; } catch { /* an unreadable payload sends the text */ }
+            const item = queueItem({
+                recipient: row.recipient, message: row.message, name: row.name, campaignId: row.campaign_id || row.message_type,
+                messageType: row.message_type, idempotencyKey: row.idempotency_key, variant: row.variant ?? null,
+                media: payload.media ?? null, interactive: payload.interactive ?? null,
+                timezone: payload.timezone ?? null, priority: payload.priority ?? undefined,
+            });
+            item.messageId = row.message_id;
+            item.attempt = row.attempt ?? 0;
+            if (this.queue.put(item)) queued += 1;
+        }
+        if (rows.length) this.emit('event', { type: 'historyDirty' });
         return queued;
     }
 
@@ -695,17 +743,26 @@ export class CampaignManager extends EventEmitter {
     }
 
     #enqueueItem(item) {
-        if (!this.queue.put(item)) return false;
+        // A reply or OTP in the seconds after a Stop, while the message in flight still finishes: the stopped queue
+        // refuses everything, and it was answered "duplicate" and never sent (SND11). It waits for the reopen instead.
+        if (this.queue.isStopped && item.messageType && item.messageType !== 'campaign' && this.inFlight) {
+            if (this.parked.some((p) => p.messageId === item.messageId || (p.idempotencyKey && p.idempotencyKey === item.idempotencyKey))) return false;
+            this.parked.push(item);
+        } else if (!this.queue.put(item)) return false;
         const record = this.db.insert({
             messageId: item.messageId,
             recipient: item.recipient,
-            message: item.message,
+            message: item.historyText ?? item.message,
             status: Status.QUEUED,
             name: item.name,
             campaignId: item.campaignId,
             messageType: item.messageType,
             idempotencyKey: item.idempotencyKey,
             variant: item.variant ?? null,
+            // A one-off's attachment and buttons, for restoreLoose after a restart (a campaign's come from its record).
+            payload: item.messageType !== 'campaign' && (item.media || item.interactive || item.timezone || item.priority)
+                ? { media: item.media ?? null, interactive: item.interactive ?? null, timezone: item.timezone ?? null, priority: item.priority ?? null }
+                : null,
         });
         if (item.partsSent) this.db.setPartsSent?.(item.messageId, item.partsSent); // a retry carries on from there
         this.emit('event', { type: 'message', record });
@@ -716,7 +773,11 @@ export class CampaignManager extends EventEmitter {
     start() {
         // A paused queue stays paused: start only reopens a stopped queue and
         // makes sure the worker is alive. Resume is its own command.
-        if (this.queue.isStopped) this.queue.reset();
+        if (this.queue.isStopped) {
+            this.queue.reset();
+            // What arrived while it was stopped (#enqueueItem) goes first in line now.
+            for (const item of this.parked.splice(0)) this.queue.putLast(item);
+        }
         this.shuttingDown = false;
         // Detached: the loop is often first started by some request, and outlives it by days.
         if (!this.worker) {
@@ -764,8 +825,10 @@ export class CampaignManager extends EventEmitter {
         this.stopReason = reason;
         this.stats.stopped = true; // a new run replaces this.stats, which clears it
         const waiting = this.queue.stop();
-        const kept = waiting.filter((item) => QUOTA_EXEMPT.has(item.messageType));
-        const dropped = waiting.filter((item) => !QUOTA_EXEMPT.has(item.messageType));
+        // A stop ends bulk runs only: replies, OTPs, workflow steps, reminders and greetings waiting beside them keep
+        // their place (TR3).
+        const kept = waiting.filter((item) => !isBulkRow(item));
+        const dropped = waiting.filter(isBulkRow);
         for (const item of dropped) {
             this.db.updateStatus(item.messageId, Status.CANCELLED,
                 { attempt: item.attempt, error: reason });
@@ -787,9 +850,10 @@ export class CampaignManager extends EventEmitter {
             this.start();
             if (held) this.queue.pause();
         }
-        // Something may have reopened the queue first (a new run, a recovery): the kept messages still go back in.
+        // Something may have reopened the queue first (a new run, a recovery): the kept messages still go back in,
+        // and so do the ones that arrived while it was stopped (#enqueueItem parks them).
         const queued = new Set(this.queue.snapshot().map((item) => item.messageId));
-        for (const item of kept) if (!queued.has(item.messageId)) this.queue.putLast(item);
+        for (const item of [...kept, ...this.parked.splice(0)]) if (!queued.has(item.messageId)) this.queue.putLast(item);
     }
 
     resetStats() {
@@ -824,14 +888,14 @@ export class CampaignManager extends EventEmitter {
     }
 
     /**
-     * A quota pause holds bulk only: a reply that arrives after it still goes
-     * out (and counts toward the day). An operator's pause holds everything.
-     * It lifts itself once the budget has room again (the next day, or the end
-     * of a new number's rest); an operator's pause (which clears the flag) does not.
+     * A pause holds bulk only: a reply, an OTP or an inbox reply that arrives after it still goes out (and counts
+     * toward the day), whether the pause is the quota's or an operator's (a campaign's Pause, a brake). Only a number
+     * held until it is linked again holds everything: there is nothing to send with. A quota pause lifts itself once
+     * the budget has room again (the next day, or the end of a new number's rest); an operator's pause does not.
      */
     #pastQuotaPause() {
-        if (!this.pausedByQuota || !this.queue.isPaused) return null;
-        if (!this.heldForLink && this.transport?.isConnected?.() && Date.now() - (this.quotaCheckedAt ?? 0) > QUOTA_RECHECK_MS) {
+        if (!this.queue.isPaused || (!this.pausedByQuota && this.heldForLink)) return null;
+        if (this.pausedByQuota && !this.heldForLink && this.transport?.isConnected?.() && Date.now() - (this.quotaCheckedAt ?? 0) > QUOTA_RECHECK_MS) {
             this.quotaCheckedAt = Date.now();
             // A business cap still reached: resume() would only refuse again, and announce it every recheck.
             const capped = this.resumeRefusal && (this.bulkPolicy?.()?.capRemaining?.()?.left ?? 1) <= 0;
@@ -862,6 +926,9 @@ export class CampaignManager extends EventEmitter {
         if (this.quota.qr && this.transport?.realDelivery && !String(item.recipient).includes('@') && this.#restricted()
             && !(item.wrote ??= Boolean(this.db.wroteIn?.(digits(item.recipient))))) return false;
         if (item.messageType !== 'campaign' && this.sendBlock?.(item.messageType)) return false;
+        // "Stop all bulk sending": a campaign stops (#stopped); mass sends of other kinds (a school notice to every
+        // parent, workflow steps, reminders) wait until it is off again, never cancelled (BIL8).
+        if (item.messageType !== 'campaign' && HELD.has(item.messageType) && this.killSwitch?.()) return false;
         if (this.#onLane(item)) return true;
         const held = HELD.has(item.messageType);
         if (!this.#onLevels() || !(held || item.messageType === 'transactional')) return true;
@@ -1364,7 +1431,7 @@ export class CampaignManager extends EventEmitter {
      */
     #interrupted(item) {
         if (this.shuttingDown) this.queue.putFront(item);
-        else if (QUOTA_EXEMPT.has(item.messageType)) this.#reopenWhenIdle([item], this.heldForLink);
+        else if (!isBulkRow(item)) this.#reopenWhenIdle([item], this.heldForLink);
         else this.#finish(item, Status.CANCELLED, { error: this.stopReason });
     }
 
@@ -1434,7 +1501,10 @@ export class CampaignManager extends EventEmitter {
                 // A person types before sending: the transport shows "typing..." for this long (its gap left room for it).
                 const typing = item.typing ?? this.#typingFor(item);
                 // Someone this QR number already talks to is on WhatsApp: the transport need not look them up.
-                const registered = this.#registered(item.recipient) === true || (levels && item.cold === false);
+                // An auto reply answers someone who just wrote in: they are on WhatsApp, and a lookup before every reply
+                // is the mass contact check that reads as scraping (TR7).
+                const registered = item.messageType === 'auto_reply' || this.#registered(item.recipient) === true
+                    || (levels && item.cold === false);
                 const result = await this.transport.sendMessage(item.recipient, item.message,
                     { media: item.media, interactive: item.interactive, ...(typing ? { typingMs: typing } : {}), ...(registered ? { registered } : {}),
                         // A carousel goes as WhatsApp's swipe carousel unless the admin turned sending.carouselImages

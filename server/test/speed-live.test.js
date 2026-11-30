@@ -56,8 +56,11 @@ it('a wait under way follows a new speed from the super admin, and the countdown
         values['sending.speed'] = 200_000; // the super admin sets the fastest speed: what a save does (touchTenants)
         manager.quota.refreshTables();
         manager.quota.invalidate();
-        assert.ok(await until(() => transport.sent.length === 2, 20_000), 'the wait shrank to the new speed');
-        assert.ok(waits.length >= 2 && waits.at(-1) < 15, `and the countdown followed: ${waits.join(', ')}s`);
+        // What is left of the wait is rescaled by the two speeds' cycles (about 1/32 here). The first gap is random
+        // and can be long (an "away" pause), so the limits follow it instead of fixed 15 s / 20 s, which failed ~2% (OPS12).
+        const shrunk = Math.max(15, before * 0.05);
+        assert.ok(await until(() => transport.sent.length === 2, (shrunk + 5) * 1000), 'the wait shrank to the new speed');
+        assert.ok(waits.length >= 2 && waits.at(-1) < shrunk, `and the countdown followed: ${waits.join(', ')}s (first ${before}s)`);
     } finally {
         await manager.shutdown();
         db.close();

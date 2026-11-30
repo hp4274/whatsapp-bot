@@ -60,6 +60,8 @@ PUBLIC_BASE_URL=$([ -n "$DOMAIN" ] && echo "https://$DOMAIN" || echo "http://$(c
 SUPER_ADMIN_EMAIL=$ADMIN_EMAIL
 SUPER_ADMIN_PASSWORD=$ADMIN_PASSWORD
 WHATSAPP_ENCRYPTION_KEY=$(openssl rand -hex 32)
+# Where problems (a number banned, a backup failed, a crash loop) are posted; without it they only reach the logs.
+OPS_ALERT_WEBHOOK=${OPS_ALERT_WEBHOOK:-}
 EOF
     chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
     chmod 600 "$APP_DIR/.env"
@@ -77,6 +79,17 @@ EOF
   # Logs never fill the disk: rotate at 20 MB, keep 10 files, compressed.
   sudo -u "$APP_USER" -H bash -c 'pm2 module:list | grep -q pm2-logrotate || pm2 install pm2-logrotate;
     pm2 set pm2-logrotate:max_size 20M && pm2 set pm2-logrotate:retain 10 && pm2 set pm2-logrotate:compress true'
+
+  # Off-site copy of the backups and uploads (scripts/offsite-backup.sh), when a remote is given:
+  #   BACKUP_REMOTE=b2:bucket/wuzie bash setup-vps.sh … (set the remote up first: sudo -u whatsapp rclone config)
+  if [ -n "${BACKUP_REMOTE:-}" ]; then
+    echo "==> Daily off-site copy to $BACKUP_REMOTE"
+    apt-get install -y rclone >/dev/null
+    grep -q '^BACKUP_REMOTE=' "$APP_DIR/.env" || echo "BACKUP_REMOTE=$BACKUP_REMOTE" >> "$APP_DIR/.env"
+    echo "30 1 * * * APP_DIR=$APP_DIR bash $APP_DIR/scripts/offsite-backup.sh >> /home/$APP_USER/offsite-backup.log 2>&1"       | crontab -u "$APP_USER" -
+  else
+    echo "NOTE: no BACKUP_REMOTE: backups stay on this disk only. See docs/OPS.md, Backups."
+  fi
 
   echo "==> Caddy site"
   cat > /etc/caddy/Caddyfile <<EOF

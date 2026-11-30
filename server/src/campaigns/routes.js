@@ -12,7 +12,7 @@
 
 import express from 'express';
 
-import { buildContacts, cleanCountryCode, renderMessage, withFallbacks } from '../campaign/importer.js';
+import { buildContacts, cleanCountryCode, fieldsOf, renderMessage, withFallbacks } from '../campaign/importer.js';
 import { SafetyError } from '../campaign/safety.js';
 import { VariationError, makeVariations, readAiSettings } from '../campaign/variations.js';
 import { InteractiveError } from '../messaging/interactive.js';
@@ -202,7 +202,10 @@ export function createCampaignRouter({ db, state }) {
         }
         return out;
     };
-    const announce = (type, campaign) => state.broadcast?.({ type, campaign });
+    const announce = (type, campaign) => {
+        state.broadcast?.({ type, campaign });
+        tellSiblings(campaign);
+    };
     /** The engine's counters, only while they are this campaign's run: another run's would show as this one's. */
     const engineStats = (campaign) => (state.manager?.campaignId === campaignKey(campaign.id)
         ? state.manager.statsSnapshot() : null);
@@ -236,6 +239,8 @@ export function createCampaignRouter({ db, state }) {
             status: ['running', 'paused', 'scheduled', 'cancelled'].find((s) => sending.some((c) => c.status === s))
                 ?? (sending[0] ?? campaign).status,
             audienceSize: all.reduce((n, c) => n + (c.audienceSize ?? 0), 0),
+            // Everyone it goes to, not this number's share: a duplicate copies the whole list (WEB2).
+            ...(all.every((c) => Array.isArray(c.audience)) && { audience: all.flatMap((c) => c.audience) }),
             stats: addUp(all.map((c) => c.stats)),
             // Each number's own share and why it waits, so one paused number is not hidden behind the others sending.
             numbers: all.map((c) => ({ id: c.id, channelId: c.channelId, status: c.status, statusReason: c.options?.statusReason ?? null })),
@@ -270,8 +275,13 @@ export function createCampaignRouter({ db, state }) {
         return { own, refused: refused?.message ?? null, shares };
     };
     /** A copy moved: the campaign's page is open on another number, so tell every number. */
+    /**
+     * The Campaigns list shows every number's campaigns but listens on the selected number only: each change here
+     * is told to the business's other numbers too, so a page open on any of them updates (WEB5). Progress comes at
+     * most once a second (refreshSoon).
+     */
     const tellSiblings = (campaign) => {
-        if (!campaign?.options?.parentId) return;
+        if (!campaign) return;
         for (const other of state.siblings?.() ?? []) other.broadcast?.({ type: 'changed', topic: 'campaigns' });
     };
     /** A named entry for the owner's own action; `req.audited` lets the generic per-request row step aside. */
@@ -419,13 +429,14 @@ export function createCampaignRouter({ db, state }) {
             const recipients = campaigns.resolveAudience(campaign, { limit });
             const text = campaigns.messageText(campaign);
             const fallbacks = campaign.options?.fallbacks ?? {};
+            const fields = fieldsOf(recipients);
             const previews = recipients.map((contact) => {
                 // Same source and rendering as the send (manager.enqueueContacts): the contact's own `message`
                 // column, else the campaign's body (or A/B version A), with fallbacks and unfilled blanks removed.
                 const own = String(contact.extra?.message ?? contact.extra?.custom_message ?? '').trim();
                 const body = own || text;
                 return {
-                    phone: contact.phone, name: contact.name, preview: renderMessage(body, contact, fallbacks),
+                    phone: contact.phone, name: contact.name, preview: renderMessage(body, contact, fallbacks, fields),
                     missing: missingIn(body, withFallbacks(contactContext(contact), fallbacks)),
                 };
             });
@@ -582,6 +593,11 @@ export function createCampaignRouter({ db, state }) {
             if (!['running', 'paused', 'scheduled'].includes(campaign.status)) {
                 throw new CampaignError(`a ${campaign.status} campaign has nothing left to send`, 409);
             }
+            // Spread over days: a copy would start its days again from the first person and drop the later ones (SND4),
+            // as failover knows (policy/channelOps.js). Its own number carries on once it is back.
+            if (campaign.options?.spread) {
+                throw new CampaignError('A campaign spread over several days stays on its number: it carries on there once that number is back.', 409);
+            }
             const to = Number(req.body?.channelId);
             const target = to && to !== campaign.channelId ? state.channelState?.(to) : null;
             if (!target?.campaigns || target.channel?.status !== 'active' || !target.channel.capabilities?.includes('campaigns')
@@ -600,6 +616,41 @@ export function createCampaignRouter({ db, state }) {
             state.broadcast?.({ type: 'changed', topic: 'campaigns' });
             userAudit(req, 'campaign.move', result.root, { to, people: result.people });
             return res.json({ campaign: whole(result.root), people: result.people });
+        } catch (err) {
+            return fail(res, err);
+        }
+    });
+
+    // Sent by the Chrome extension from the user's WhatsApp Web (store.startOnExtension): the wizard starts it here,
+    // hands the returned list to the extension, and the extension reports each message back.
+    router.post('/campaigns/:id/extension/start', (req, res) => {
+        try {
+            const result = campaigns.startOnExtension(req.params.id);
+            userAudit(req, 'campaign.start', result.campaign, { sender: 'extension', audience: result.recipients.length });
+            announce('campaignStarted', result.campaign);
+            return res.json({ ...result, campaign: whole(result.campaign) });
+        } catch (err) {
+            return fail(res, err);
+        }
+    });
+
+    router.post('/campaigns/:id/extension/report', (req, res) => {
+        const results = req.body?.results;
+        if (!Array.isArray(results) || !results.length || results.length > 50) {
+            return res.status(400).json({ errors: ['results must be a list of 1 to 50 sends'] });
+        }
+        const clean = [];
+        for (const r of results) {
+            if (typeof r?.messageId !== 'string' || !r.messageId || !['SENDING', 'SENT', 'FAILED'].includes(r.status)) {
+                return res.status(400).json({ errors: ['each result needs a messageId and a status of SENDING, SENT or FAILED'] });
+            }
+            clean.push({ messageId: r.messageId, status: r.status, error: r.status === 'FAILED' ? String(r.error ?? 'Not sent').slice(0, 300) : null });
+        }
+        try {
+            const { recorded, skipped, campaign } = campaigns.extensionReport(req.params.id, clean);
+            // `status` tells the extension to stop once the campaign is stopped (or done) here; `skipped`, which of the
+            // people it is about to send to must be left out (opted out meanwhile).
+            return res.json({ recorded, skipped, status: campaign.status, reason: campaign.options?.statusReason ?? null });
         } catch (err) {
             return fail(res, err);
         }

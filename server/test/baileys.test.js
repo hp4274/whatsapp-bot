@@ -480,7 +480,14 @@ it('maps inbound text, captions and button/list replies', async () => {
         { key: { remoteJid: '919800000009@s.whatsapp.net', fromMe: false, id: 'M9' }, message: { interactiveResponseMessage: { body: { text: '9 AM' }, nativeFlowResponseMessage: { name: 'single_select', paramsJson: '{"id":"SLOT_A"}' } } } },
         { key: { remoteJid: '919800000009@s.whatsapp.net', fromMe: false, id: 'M10' }, message: { templateButtonReplyMessage: { selectedId: 'T1', selectedDisplayText: 'Ok' } } },
     ]);
-    sock().ev.emit('messages.upsert', { type: 'append', messages: [{ key: { remoteJid: '919800000001@s.whatsapp.net', id: 'H' }, message: { conversation: 'history' } }] });
+    // 'append': only a customer's message WhatsApp queued while we were offline (recent, not ours) is handled.
+    const now = Math.floor(Date.now() / 1000);
+    sock().ev.emit('messages.upsert', { type: 'append', messages: [
+        { key: { remoteJid: '919800000001@s.whatsapp.net', id: 'H' }, message: { conversation: 'history' } },
+        { key: { remoteJid: '919800000001@s.whatsapp.net', id: 'OLD' }, message: { conversation: 'old' }, messageTimestamp: now - 3 * 86400 },
+        { key: { remoteJid: '919800000001@s.whatsapp.net', id: 'MINE', fromMe: true }, message: { conversation: 'ours' }, messageTimestamp: now },
+        { key: { remoteJid: '919800000011@s.whatsapp.net', id: 'OFF' }, message: { conversation: 'STOP' }, messageTimestamp: now - 60 },
+    ] });
     await tick();
     assert.deepEqual(inbound.map((m) => [m.messageId, m.sender, m.body, m.replyId, m.mediaType]), [
         ['M1', '919800000007', 'hello', null, null],
@@ -490,6 +497,7 @@ it('maps inbound text, captions and button/list replies', async () => {
         ['M8', '919800000009', 'Yes', 'YES', null],
         ['M9', '919800000009', '9 AM', 'SLOT_A', null],
         ['M10', '919800000009', 'Ok', 'T1', null],
+        ['OFF', '919800000011', 'STOP', null, null],
     ]);
     assert.equal(inbound[0].senderName, 'Asha');
     assert.equal(inbound[0].timestamp, '2023-11-14T22:13:20.000Z');
@@ -1197,4 +1205,53 @@ it('ownJid is the phone jid without the device, the LID only as a last resort', 
     assert.equal(ownJid({ authState: { creds: { me: { id: '99887766:3@lid' } } }, user: { id: '15550000001:7@s.whatsapp.net' } }), '15550000001@s.whatsapp.net');
     assert.equal(ownJid({ user: { id: '99887766:3@lid' } }), '99887766@lid');
     assert.equal(ownJid({}), '');
+});
+
+it('a Disconnect while the socket is being made ends that socket: it never goes live (TR2)', async () => {
+    let release;
+    const made = new Promise((resolve) => { release = resolve; });
+    const socks = [];
+    const transport = new BaileysTransport({ ...DEFAULTS }, {
+        sessionDir: fs.mkdtempSync(path.join(os.tmpdir(), 'wsender-baileys-')),
+        createSocket: async () => {
+            await made; // the version fetch and login read take seconds in real life
+            const sock = new FakeSock();
+            socks.push(sock);
+            setImmediate(() => sock.ev.emit('connection.update', { connection: 'open' }));
+            return sock;
+        },
+        setTimeoutFn: (fn) => setTimeout(fn, 0),
+        randomFn: () => 0,
+    });
+    const connecting = transport.connect();
+    await tick();
+    await transport.disconnect();
+    release();
+    await assert.rejects(connecting, /closed while it started/);
+    assert.equal(transport.isConnected(), false);
+    assert.equal(socks[0].ended ?? socks[0].closed ?? true, true);
+});
+
+it('a ban found while reconnecting is reported once, as a ban (TR10)', async () => {
+    let n = 0;
+    const transport = new BaileysTransport({ ...DEFAULTS }, {
+        sessionDir: fs.mkdtempSync(path.join(os.tmpdir(), 'wsender-baileys-')),
+        createSocket: async () => {
+            const sock = new FakeSock();
+            n += 1;
+            const first = n === 1;
+            setImmediate(() => sock.ev.emit('connection.update', first ? { connection: 'open' } : closeWith(403, 'forbidden')));
+            return sock;
+        },
+        setTimeoutFn: (fn) => setTimeout(fn, 0),
+        randomFn: () => 0,
+    });
+    const states = [];
+    transport.events.on('state', (s) => states.push(s.state));
+    await transport.connect();
+    transport.sock.ev.emit('connection.update', closeWith(408, 'timed out'));
+    for (let i = 0; i < 50 && !states.includes('banned'); i += 1) await tick();
+    await tick();
+    assert.equal(states.filter((s) => s === 'banned').length, 1);
+    assert.ok(!states.includes('auth_failure'), states.join(', '));
 });

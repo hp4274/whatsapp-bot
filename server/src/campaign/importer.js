@@ -225,12 +225,24 @@ export function withFallbacks(context, fallbacks = {}) {
  * The text one recipient receives: fallbacks applied, spintax resolved, and
  * any placeholder nothing filled removed - never a literal `{coupon}`.
  */
-export function renderMessage(template, contact, fallbacks = {}) {
+/**
+ * `fields`: the field names the audience has (fieldsOf). `{city|nearest}` for someone without a city then reads
+ * "nearest", not a random pick between the words "city" and "nearest" as spintax (SND8).
+ */
+export function renderMessage(template, contact, fallbacks = {}, fields = null) {
     const context = withFallbacks(contactContext(contact), fallbacks);
+    for (const key of fields ?? []) if (!(key in context)) context[key] = '';
     return personalize(template, context)
         .replace(/\{(\w+)\}/g, (match, key) => (blank(fallbacks?.[key]) ? '' : String(fallbacks[key])))
         .replace(/[ \t]{2,}/g, ' ')
         .trim();
+}
+
+/** Every field name anyone in `contacts` has: what `{field|fallback}` may name (renderMessage). */
+export function fieldsOf(contacts) {
+    const keys = new Set(['name', 'phone']);
+    for (const contact of contacts ?? []) for (const key of Object.keys(contact?.extra ?? {})) keys.add(key);
+    return keys;
 }
 
 /** Placeholders in `template` that neither the contact nor a fallback fills. */
@@ -243,7 +255,10 @@ export function missingFor(template, contact, fallbacks = {}) {
 /** RFC 4180-ish: quote when needed, CRLF rows. */
 export function toCsv(rows) {
     const cell = (v) => {
-        const s = v === null || v === undefined ? '' : String(v);
+        let s = v === null || v === undefined ? '' : String(v);
+        // A WhatsApp name like "=HYPERLINK(...)" opens as a formula in Excel: a leading quote keeps it text (SEC11), as
+        // the contacts export does (contacts.js csvCell).
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
         return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';

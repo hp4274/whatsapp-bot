@@ -65,6 +65,8 @@ export class TenantDetailsEdit implements OnInit {
   /** Who brought the business, as typed; sent only once read, so a failed read never clears it. */
   protected readonly referrer = signal('');
   private referrerRead = false;
+  /** The owner was read: until then a save leaves their name alone, or a failed read blanked it (ADM10). */
+  private ownerRead = false;
   protected readonly error = signal('');
 
   ngOnInit(): void {
@@ -89,7 +91,10 @@ export class TenantDetailsEdit implements OnInit {
     this.leadsApi.users(t.id).subscribe({
       next: ({ users }) => {
         const owner = users.find((u) => u.role === 'owner');
-        if (owner) this.form.update((f) => ({ ...f, ownerName: owner.name ?? '', ownerEmail: owner.email }));
+        if (owner) {
+          this.ownerRead = true;
+          this.form.update((f) => ({ ...f, ownerName: owner.name ?? '', ownerEmail: owner.email }));
+        }
       },
       error: () => undefined,
     });
@@ -125,7 +130,7 @@ export class TenantDetailsEdit implements OnInit {
         slug: f.slug.trim(),
         contactPhone: f.contactPhone.trim(),
         profile: Object.fromEntries(Object.entries(this.profile()).map(([k, v]) => [k, v.trim()])),
-        ownerName: f.ownerName.trim(),
+        ownerName: this.ownerRead ? f.ownerName.trim() : undefined,
         ...(this.referrerRead ? { referrer: this.referrer().trim() } : {}),
         // An owner the form never loaded keeps their email.
         ...(f.ownerEmail.trim() ? { ownerEmail: f.ownerEmail.trim() } : { ownerEmail: undefined }),

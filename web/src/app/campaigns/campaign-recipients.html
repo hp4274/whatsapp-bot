@@ -72,7 +72,7 @@
         <!-- A shared campaign can list one phone under two numbers, so the phone alone is not a key. -->
         @for (r of shown(); track r.phone + ':' + (r.channelId ?? ''); let i = $index) {
           <tr [style.--i]="i">
-            <td class="mono ph">+{{ r.phone }}</td>
+            <td class="mono ph"><span class="idx">{{ i + 1 }}.</span> +{{ r.phone }}</td>
             <td data-label="Name">{{ r.name || '-' }}</td>
             @if (shared()) {
               <td data-label="Sent from"><span class="tag">{{ numberLabel(r.channelId) }}</span></td>

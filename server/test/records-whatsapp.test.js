@@ -173,6 +173,11 @@ describe('records on WhatsApp', () => {
         await rules({ 'leads.maxAutoPerDay': null });
         await say('919811100006', 'hi again');
         assert.equal(leads().length, 2);
+        // Converted is a customer: writing again does not make them a new lead (IN9).
+        const second = leads().find((l) => l.data.phone === '919811100006');
+        await call(owner, 'PUT', `/api/objects/lead/${second.id}`, { status: 'converted' });
+        await say('919811100006', 'thanks, order received');
+        assert.equal(leads().length, 2);
 
         const followUpAt = new Date(Date.now() + 3_600_000).toISOString();
         await call(owner, 'PUT', `/api/objects/lead/${lead.id}`, { data: { followUpAt } });

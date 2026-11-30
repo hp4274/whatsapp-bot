@@ -74,8 +74,13 @@ describe('ops alerts: signing', () => {
         assert.equal(await off.raise({ kind: 'dead_man', channelId: 3 }), false);
         assert.equal(audits[0].action, 'ops.alert');
         assert.equal(errors.length, 1);
-        const broken = createOpsAlerts({ url: 'https://x', log: quiet, fetch: async () => { throw new Error('down'); } });
+        let tries = 0;
+        const broken = createOpsAlerts({ url: 'https://x', log: quiet, retryMs: 1, fetch: async () => { tries += 1; throw new Error('down'); } });
         assert.equal(await broken.raise({ kind: 'ban' }), false);
+        assert.equal(tries, 2, 'tried once more');
+        // The failed one did not use the hour: the next ban is tried again, not held back (OPS1).
+        assert.equal(await broken.raise({ kind: 'ban' }), false);
+        assert.equal(tries, 4);
     });
 });
 

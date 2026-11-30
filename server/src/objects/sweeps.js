@@ -28,7 +28,9 @@ export const APPOINTMENT_REMINDERS = Object.freeze({
             if (!REMIND.includes(o.status) || new Date(o.createdAt).getTime() > at - hours * HOUR) continue;
             const phone = customerPhone(state, o);
             if (!phone) continue;
-            deliver(state, {
+            // From the number the booking came in on, the chat the customer knows; the main one only when it is gone (MOD6).
+            const from = (o.channelId != null && o.channelId !== state.channel?.id && state.channelState?.(o.channelId)) || state;
+            deliver(from, {
                 recipient: phone, messageType: 'transactional',
                 // Keyed by the time too, so a moved booking is reminded again.
                 key: `appointment.reminder.${o.id}.${o.data.scheduledAt}`,

@@ -127,6 +127,12 @@ export class TicketStore {
         if (status?.to === 'RESOLVED' && !before.resolvedAt && !('resolvedAt' in patch)) {
             changes.push({ key: 'resolvedAt', column: 'resolved_at', from: null, to: this.now() });
         }
+        // Reopened: a new clock from now, and it is unanswered and unresolved again (IN8).
+        if (status && CLOSED_STATUSES.includes(status.from) && !CLOSED_STATUSES.includes(status.to)) {
+            if (!('slaDueAt' in patch)) changes.push({ key: 'slaDueAt', column: 'sla_due_at', from: before.slaDueAt, to: slaDueAt(this.now(), before.priority, this.sla()) });
+            changes.push({ key: 'firstResponseAt', column: 'first_response_at', from: before.firstResponseAt ?? null, to: null });
+            changes.push({ key: 'resolvedAt', column: 'resolved_at', from: before.resolvedAt ?? null, to: null });
+        }
 
         const now = this.now();
         this.db.prepare(
@@ -296,7 +302,8 @@ export class TicketStore {
             args.push(Number(conversationId));
         }
         if (overdue) {
-            clauses.push(`sla_due_at IS NOT NULL AND sla_due_at < ?
+            // The SLA is the first response: an answered ticket, or one waiting on the customer, is not late (IN8).
+            clauses.push(`sla_due_at IS NOT NULL AND sla_due_at < ? AND first_response_at IS NULL AND status <> 'WAITING_CUSTOMER'
                           AND status NOT IN (${CLOSED_STATUSES.map(() => '?').join(',')})`);
             args.push(typeof overdue === 'string' ? overdue : this.now(), ...CLOSED_STATUSES);
         }

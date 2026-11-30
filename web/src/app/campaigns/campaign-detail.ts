@@ -168,7 +168,8 @@ export class CampaignDetailView {
   /** Its number cannot send (held for it, paused or deleted): the numbers that could send the rest instead. */
   protected readonly moveTargets = computed(() => {
     const c = this.campaign();
-    if (c?.status !== 'paused') return [];
+    // Spread over days: it stays on its number (the server refuses the move).
+    if (c?.status !== 'paused' || c.options?.spread) return [];
     const own = this.channels().find((ch) => ch.id === c.channelId);
     const stuck = !!c.options?.linkHold || !own || own.status !== 'active';
     if (!stuck) return [];
@@ -270,9 +271,14 @@ export class CampaignDetailView {
   protected readonly failedCount = computed(
     () => this.analytics()?.funnel.failed ?? this.campaign()?.stats?.failed ?? 0,
   );
+  /**
+   * Sent by Wuzie Sender from someone's WhatsApp Web, not by a number: pause, resume, retry and the number's
+   * countdown belong to that browser tab, so this page shows progress and Stop only.
+   */
+  protected readonly viaWeb = computed(() => this.campaign()?.options.sender === 'extension');
   protected readonly canRetry = computed(() => {
     const s = this.status();
-    return this.failedCount() > 0 && (s === 'done' || s === 'cancelled' || s === 'paused');
+    return !this.viaWeb() && this.failedCount() > 0 && (s === 'done' || s === 'cancelled' || s === 'paused');
   });
   protected readonly canCancel = computed(() => canCancel(this.status()));
 

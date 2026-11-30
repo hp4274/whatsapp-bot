@@ -9,8 +9,9 @@
     "dev:server": "npm --prefix server run dev",
     "dev:web": "npm --prefix web start",
     "build": "npm --prefix web run build",
+    "build:extension": "node extension/build.mjs",
     "start": "npm --prefix server start",
-    "test": "npm --prefix server test",
+    "test": "npm --prefix server test && node --test extension/ && npm --prefix web test -- --watch=false",
     "reset-password": "node server/scripts/reset-password.js"
   }
 }

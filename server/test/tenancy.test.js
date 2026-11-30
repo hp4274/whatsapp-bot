@@ -100,6 +100,10 @@ describe('sign-in', () => {
             { email: 'locked@test.dev', password: 'correct-horse' });
         assert.equal(status, 429);
     });
+
+    it('refuses an email with #: a "#deleted-" one would hide a member nobody could remove (SEC5)', async () => {
+        await assert.rejects(tenancy.createUser({ tenantId: 1, email: 'me@co.com#deleted-z', password: 'correct-horse', role: 'agent' }), /valid email/);
+    });
 });
 
 describe('tenant isolation', () => {

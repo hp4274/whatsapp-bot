@@ -111,8 +111,11 @@ export class PaymentReminderView {
       );
     });
   });
+  // Back to the top only when the search or the filter changes: a live update or a "Mark paid" keeps the page you are
+  // on (FEAT10). pageOf clamps it when the list gets shorter.
   protected readonly duesPage = linkedSignal(() => {
-    this.filtered();
+    this.query();
+    this.filter();
     return 0;
   });
   protected readonly shownDues = computed(() =>

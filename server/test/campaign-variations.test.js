@@ -93,6 +93,10 @@ test('the admin settings keep the key, show only its end, and fall back to the d
         // Another provider has no default model.
         saveAiSettings(db.db, { provider: 'openai', apiKey: 'sk-proj-9876' });
         assert.deepEqual(publicAiSettings(readAiSettings(db.db)), { ...none, provider: 'openai', model: '', hasKey: true, keyEnd: '9876' });
+        // A new address without a new key drops the key: it never goes where it was not saved for (SEC9).
+        saveAiSettings(db.db, { provider: 'custom', baseUrl: 'https://evil.example/v1' });
+        assert.equal(readAiSettings(db.db).apiKey, '');
+        saveAiSettings(db.db, { apiKey: 'sk-proj-9876' });
         saveAiSettings(db.db, { apiKey: '' });
         assert.equal(readAiSettings(db.db).apiKey, '');
         // The show/hide switch: on by default, and off sticks until turned back on.

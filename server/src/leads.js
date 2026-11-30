@@ -62,9 +62,10 @@ export class Leads {
         const open = this.db.prepare("SELECT id FROM leads WHERE email = ? AND status IN ('new', 'hold')").get(clean.email);
         const now = utcNow();
         if (open) {
-            this.db.prepare(`UPDATE leads SET name = ?, business = ?, phone = ?, message = ?, source = ?, ip = ?, updated_at = ?,
+            // The phone stays: anyone can resubmit with someone's email, and it is where Wuzie writes.
+            this.db.prepare(`UPDATE leads SET name = ?, business = ?, message = ?, source = ?, ip = ?, updated_at = ?,
                                  referral_code = CASE WHEN ? != '' THEN ? ELSE referral_code END WHERE id = ?`)
-                .run(clean.name, clean.business, clean.phone, clean.message, clean.source, String(ip), now,
+                .run(clean.name, clean.business, clean.message, clean.source, String(ip), now,
                     referralCode, referralCode, open.id);
             return this.get(open.id);
         }

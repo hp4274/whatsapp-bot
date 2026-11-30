@@ -3,8 +3,9 @@ import { spawn } from 'node:child_process';
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 const children = [
-    spawn(npm, ['--prefix', 'server', 'run', 'dev'], { stdio: 'inherit' }),
-    spawn(npm, ['--prefix', 'web', 'start'], { stdio: 'inherit' }),
+    // Node refuses to spawn npm.cmd without a shell on Windows; a single command string keeps it warning-free.
+    spawn(`${npm} --prefix server run dev`, { stdio: 'inherit', shell: true }),
+    spawn(`${npm} --prefix web start`, { stdio: 'inherit', shell: true }),
 ];
 
 let shuttingDown = false;

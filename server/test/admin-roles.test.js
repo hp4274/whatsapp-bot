@@ -60,6 +60,13 @@ describe('staff roles', () => {
         assert.equal(may({ referrals: ['view', 'edit'] }, 'POST', '/referrals/3/payout'), false, 'paying out is its own right');
         assert.equal(may({ usage: ['view'] }, 'GET', '/usage-summary'), true);
         assert.deepEqual(SECTION_ACTIONS.usage, ['view'], 'Usage is a page to read');
+        // Wuzie's own number: changing it is not sending from it (SEC4), and a trailing slash is the same path (SEC13).
+        assert.equal(may({ wuzie: ['view', 'edit'] }, 'POST', '/wuzie/api/messages'), false, 'Change cannot send');
+        assert.equal(may({ wuzie: ['view', 'edit'] }, 'POST', '/wuzie/api/campaigns/3/start'), false);
+        assert.equal(may({ wuzie: ['view', 'send'] }, 'POST', '/wuzie/api/messages'), true);
+        assert.equal(may({ wuzie: ['view', 'edit'] }, 'PUT', '/wuzie/api/config'), true, 'its settings are a change');
+        assert.equal(may({ wuzie: ['view', 'send'] }, 'POST', '/wuzie/api/media/upload'), true, 'a broadcast picture');
+        assert.equal(may({ services: ['view', 'rules'] }, 'PUT', '/policy/tenant:4/'), false, 'one business rules need Tenants');
     });
 
 

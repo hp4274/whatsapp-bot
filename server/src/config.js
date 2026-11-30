@@ -113,6 +113,15 @@ export const POLICY_KEYS = Object.keys(POLICY_SPEC);
  */
 export const ADMIN_CHANNEL_KEYS = Object.freeze(['linkedAt', 'humanTiming', 'requestTimeout']);
 
+/**
+ * The country a number without + or 00 belongs to when a number's settings name none ('' is what every channel was
+ * created with): India, the main market, as the campaign composer already assumes. Without it "98765 43210" was kept
+ * as +98 76543210 and never reached anyone (FEAT1).
+ */
+export const DEFAULT_COUNTRY_CODE = '91';
+export const withCountryCode = (config) => (String(config?.defaultCountryCode ?? '').replace(/\D/g, '')
+    ? config : { ...config, defaultCountryCode: DEFAULT_COUNTRY_CODE });
+
 export function ensureAppDir() {
     fs.mkdirSync(APP_DIR, { recursive: true });
     return APP_DIR;

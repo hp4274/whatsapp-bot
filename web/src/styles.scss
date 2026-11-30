@@ -11,9 +11,10 @@
 // stylesheets written against the old names re-skin without being touched; new
 // code uses the Kardlyz names directly.
 //
-// Dropdowns (closed control and open popup) live in `_select.scss`.
+// Dropdowns (closed control and open popup) live in `_select.scss`; date and time fields and their pop-up in `_date.scss`.
 
 @use 'select';
+@use 'date';
 
 :root {
   color-scheme: light;
@@ -288,6 +289,31 @@ input[type='radio'] {
   width: auto;
   padding: 0;
   accent-color: var(--brand-orange);
+}
+
+// The browser's own controls in the theme: sliders, progress bars and any checkbox without its own style take the
+// brand orange, not the OS blue; scrollbars a quiet thumb in the line colour on no track (both inherit everywhere).
+:root {
+  accent-color: var(--primary);
+  scrollbar-color: var(--border-hover) transparent;
+}
+
+::selection {
+  background: var(--primary-tint);
+  color: var(--text-strong);
+}
+
+// Chrome paints its own blue (light) or grey (dark) behind a saved email or password: the field keeps its card.
+input:-webkit-autofill {
+  -webkit-text-fill-color: var(--text-strong);
+  caret-color: var(--text-strong);
+  box-shadow: 0 0 0 1000px var(--surface-card) inset;
+
+  &:focus-visible {
+    box-shadow:
+      0 0 0 1000px var(--surface-card) inset,
+      0 0 0 3px var(--input-focus);
+  }
 }
 
 // Keyboard focus is always visible, never painted on mouse clicks.

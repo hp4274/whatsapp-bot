@@ -248,6 +248,49 @@
   .ti { color: var(--primary-text); }
 }
 
+// Send with > WhatsApp Web: what this computer does, under the choice.
+.web-note {
+  display: flex;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  .ti { font-size: 18px; line-height: 1.25; color: var(--primary-text); }
+}
+
+// Send with > WhatsApp Web, no extension yet: three steps on the brand tint, then Download.
+.install {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+  background: var(--primary-tint);
+
+  ol {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-muted);
+  }
+  a:not(.btn) { color: var(--primary-text); font-weight: 500; }
+  code { padding: 0 4px; border-radius: 4px; background: var(--surface-card); font-size: 12px; }
+  em { font-style: normal; font-weight: 500; color: var(--text-strong); }
+}
+
+.install-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+  color: var(--text-strong);
+  .ti { font-size: 20px; color: var(--primary-text); }
+}
+
+.install-acts { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+
 // "More options" fold (same look as school-shared's `advanced` mixin).
 @include s.advanced;
 

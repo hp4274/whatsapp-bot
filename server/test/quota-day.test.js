@@ -88,7 +88,8 @@ describe('an older database', () => {
             const first = new Database(file);
             const raw = first.forTenant(1).forChannel(1).db;
             // An old file had neither the column nor the index over it.
-            raw.exec('DROP INDEX idx_messages_channel_sent; ALTER TABLE messages DROP COLUMN sent_at');
+            raw.exec(`DROP INDEX idx_messages_channel_sent; DROP INDEX idx_messages_tenant_sent_or_created;
+                DROP INDEX idx_messages_channel_ledger2; ALTER TABLE messages DROP COLUMN sent_at`);
             const add = raw.prepare(`INSERT INTO messages (tenant_id, channel_id, message_id, recipient, message, status, created_at, updated_at)
                                      VALUES (1, 1, ?, '919800000001', 'hi', ?, ?, ?)`);
             add.run('old-sent', 'SENT', '2026-10-16T09:00:00+00:00', '2026-10-17T02:00:00+00:00');

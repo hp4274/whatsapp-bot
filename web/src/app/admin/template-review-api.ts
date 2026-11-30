@@ -71,7 +71,8 @@ export class TemplateReviewApi {
 
   decide(t: QueuedTemplate, action: 'approve' | 'reject', note: string): Observable<unknown> {
     return this.http
-      .post(`/api/admin/template-review/${seg(t.tenantId)}/${seg(t.id)}/${action}`, { note })
+      // The wording the admin read: a template changed since is refused, never approved unseen (ADM4).
+      .post(`/api/admin/template-review/${seg(t.tenantId)}/${seg(t.id)}/${action}`, { note, updatedAt: t.updatedAt })
       .pipe(catchError(toMessage));
   }
 

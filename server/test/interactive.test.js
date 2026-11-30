@@ -296,6 +296,16 @@ describe('campaign replies end to end', () => {
         assert.equal(res.body.queued, 1);
     });
 
+    it('a typed "2" after the number sent something else is not an answer to the old buttons (IN6)', async () => {
+        const phone = '919811100004';
+        const later = new Date(Date.now() + 2000).toISOString().replace(/\.\d{3}Z$/, '+00:00');
+        db.forTenant(1).insert({ messageId: 'in6-menu', recipient: phone, message: '1. Prices 2. Timings', status: 'SANDBOX',
+            messageType: 'auto_reply', createdAt: later, updatedAt: later });
+        await typed(phone, '2');
+        await new Promise((r) => setTimeout(r, 400));
+        assert.ok(!clicks(campaignId).some((c) => c.recipient === phone), 'the bot menu sent since owns the "2"');
+    });
+
     it('typing the title escalates: conversation open, ticket created, the bot keeps answering', async () => {
         const phone = '919811100003';
         await typed(phone, 'talk to agent');

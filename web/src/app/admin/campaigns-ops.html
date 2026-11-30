@@ -257,6 +257,9 @@
         </table>
       </div>
       <app-pager [total]="rows().length" [size]="pageSize" [(page)]="page" label="Campaign pages" />
+      @if (truncated()) {
+        <p class="muted">The newest 500 campaigns. Pick a status above to see older ones.</p>
+      }
     </div>
   }
 </section>

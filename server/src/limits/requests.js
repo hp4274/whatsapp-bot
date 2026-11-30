@@ -5,7 +5,16 @@
  * stays). Applying and reverting are the caller's (app.js), which owns the business's limits and anti-ban.
  */
 
+import { POLICY_SPEC } from '../config.js';
 import { utcNow } from '../protocol.js';
+import { LIMIT_SPEC } from '../tenancy.js';
+
+/**
+ * The most each limit can be set to (tenancy.js LIMIT_SPEC, config.js POLICY_SPEC for the day): an ask above it was
+ * taken, then failed half-way at approval, leaving the items before it applied and never reverted (TR13).
+ */
+const topOf = (key) => (Array.isArray(LIMIT_SPEC[key]) ? LIMIT_SPEC[key][1]
+    : key === 'dailyLimit' ? POLICY_SPEC.dailyLimit?.[1] ?? 1e9 : 1e9);
 
 export const LIMIT_REQUESTS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS limit_requests (
@@ -77,7 +86,7 @@ export class LimitRequests {
             seen.add(key);
             const value = Number(item?.value);
             // A speed is stored as a tenant limit (tenancy.js LIMIT_SPEC sendSpeed): one above its top would not save.
-            if (!Number.isInteger(value) || value < 1 || value > (key === 'sendSpeed' ? 250000 : 1e9)) {
+            if (!Number.isInteger(value) || value < 1 || value > topOf(key)) {
                 throw new LimitRequestError(`Enter the ${REQUESTABLE[key].toLowerCase()} you need as a whole number.`);
             }
             const days = Number(item?.days);
@@ -123,6 +132,9 @@ export class LimitRequests {
         const request = this.get(tenantId, id);
         if (!request) throw new LimitRequestError('request not found', 404);
         if (request.status !== 'pending') throw new LimitRequestError('This request was already answered.', 409);
+        // Every ask checked before any is applied: all of it goes through, or none of it (TR13).
+        const over = approve && request.items.find((item) => Number(item.value) > topOf(item.key));
+        if (over) throw new LimitRequestError(`${REQUESTABLE[over.key] ?? over.key} can be at most ${topOf(over.key)}: decline this request and ask for less.`);
         const items = request.items.map(({ label, ...item }) => {
             if (!approve) return item;
             const previous = apply(item);

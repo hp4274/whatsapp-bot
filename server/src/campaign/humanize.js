@@ -498,7 +498,8 @@ export function contentError(text) {
 // ---------------------------------------------------------- block / report --
 
 /** Words in a reply that mean "you are bothering me" rather than a normal opt-out. */
-export const COMPLAINT_WORDS = /\b(spam|spammer|report(ed|ing)?|block(ed|ing)?|scam|harass(ing|ment)?|stop (messaging|texting|sending)|don'?t (message|text|contact) me|who gave you my (number|contact))\b/i;
+// "report" and "block" only aimed at us: an address ("C-Block"), a lab report or a blocked card is not a complaint (IN3).
+export const COMPLAINT_WORDS = /\b(spam|spammer|spamming|scam|scammer|harass(ing|ment)?|(report(ed|ing)?|block(ed|ing)?) (you|u|this (number|no)|your (number|no))|(will|gonna|going to) (report|block)|stop (messaging|texting|sending)|don'?t (message|text|contact) me|who gave you my (number|contact))\b/i;
 
 /** A campaign message still on one tick is judged for a block once, at this age (db.stuckSent). */
 export const BLOCK_SUSPECT_AFTER_SECONDS = 48 * HOUR;

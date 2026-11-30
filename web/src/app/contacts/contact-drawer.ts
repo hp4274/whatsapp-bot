@@ -282,6 +282,9 @@ export class ContactDrawer {
       event.preventDefault();
       this.addTags();
     } else if (event.key === 'Backspace' && !this.tagText()) {
+      // One tag per deliberate press: a held key (repeats) or a press while the last removal saves would take the
+      // next tags with it (FEAT12).
+      if (event.repeat || this.saving()) return;
       const last = this.contact()?.tags.at(-1);
       if (last) this.removeTag(last);
     }

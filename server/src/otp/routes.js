@@ -77,8 +77,12 @@ export function sendOtp(state, input = {}, source = 'api', now = new Date(), cli
 
     const row = store.create({ phone, code, purpose, ttlMinutes, maxAttempts: settings.maxAttempts, source, client }, now);
     const brand = settings.brand || state.tenancy?.getTenant(state.db.tenantId)?.name || '';
-    const text = settings.template.replaceAll('{code}', code).replaceAll('{brand}', brand).replaceAll('{minutes}', String(ttlMinutes));
-    const outcome = deliver(state, { recipient: phone, text, key: `otp.${row.id}`, messageType: 'transactional', urgent: true });
+    const fill = (shown) => settings.template.replaceAll('{code}', shown).replaceAll('{brand}', brand).replaceAll('{minutes}', String(ttlMinutes));
+    // The code goes to the customer only: History, the contact's timeline and the live pages show it masked, so no
+    // teammate (and no copy of the database) can sign in as them (FEAT3).
+    const outcome = deliver(state, {
+        recipient: phone, text: fill(code), historyText: fill('•'.repeat(code.length)), key: `otp.${row.id}`, messageType: 'transactional', urgent: true,
+    });
     if (outcome !== 'sent') {
         const error = outcome === 'failed' ? 'The message could not be built.' : 'WhatsApp sending refused it (the number may have opted out).';
         const failed = store.markFailed(row.id, error);

@@ -402,7 +402,7 @@
             <button
               type="button"
               role="menuitem"
-              (click)="toggleStatus(tenant)"
+              (click)="tenant.status === 'active' ? askSuspend(tenant) : toggleStatus(tenant)"
               [disabled]="savingId() === tenant.id"
             >
               <i class="ti ti-{{ tenant.status === 'active' ? 'player-pause' : 'player-play' }}" aria-hidden="true"></i>
@@ -511,10 +511,20 @@
   </aside>
 }
 
+@if (suspendTarget(); as target) {
+  <app-confirm
+    [heading]="'Suspend ' + target.name + '?'"
+    text="Everyone on its team is signed out, its WhatsApp numbers disconnect, and its campaigns and auto replies stop until you activate it again."
+    action="Suspend tenant"
+    (confirm)="suspendTarget.set(null); toggleStatus(target)"
+    (cancel)="suspendTarget.set(null)"
+  />
+}
+
 @if (deleteTarget(); as target) {
   <app-confirm
     [heading]="'Delete ' + target.name + '?'"
-    text="This archives the tenant and removes it from this list."
+    text="Its WhatsApp numbers are logged out on their phones, its campaigns stop and its team can no longer sign in. This cannot be undone. Any unpaid balance stays on the Payments page."
     action="Delete tenant"
     (confirm)="deleteTenant(target)"
     (cancel)="cancelDelete()"

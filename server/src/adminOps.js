@@ -358,6 +358,7 @@ export function createAdminOps({ db, tenancy, runtimes, policy = new PolicyStore
         };
         let logs;
         let more;
+        let resumeAt = null; // a search that read its 20,000 rows: where the next page carries on (ADM7)
         if (!query.q) {
             const rows = select([], [], limit + 1);
             const shown = rows.slice(0, limit);
@@ -385,9 +386,13 @@ export function createAdminOps({ db, tenancy, runtimes, policy = new PolicyStore
                     logs.push(log);
                 }
                 if (more || batch.length < 500) break;
+                if (scanned >= 20000) resumeAt = cursor;
             }
         }
-        const page = { logs, nextBefore: more && logs.length ? logs[logs.length - 1].id : null };
+        // Out of rows to read this time, not out of matches: "more" with the place to carry on, so infinite scroll
+        // goes on searching older rows instead of ending as if nothing older matched.
+        if (resumeAt && !more) more = true;
+        const page = { logs, nextBefore: more ? (resumeAt && logs.length < limit ? resumeAt : logs[logs.length - 1]?.id ?? resumeAt) : null };
         // Who appears in the log, for the user filter. First page only.
         if (!query.before) {
             page.users = raw.prepare(`SELECT DISTINCT u.id, u.email FROM audit_logs a

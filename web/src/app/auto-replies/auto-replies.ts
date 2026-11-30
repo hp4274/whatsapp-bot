@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
@@ -10,6 +11,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { warnOnUnload } from '../core/unsaved';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { concatMap, forkJoin, from, of, toArray } from 'rxjs';
@@ -199,6 +201,7 @@ export class AutoRepliesView {
   });
 
   constructor() {
+    inject(DestroyRef).onDestroy(warnOnUnload(() => this.dirty()));
     this.load();
   }
 

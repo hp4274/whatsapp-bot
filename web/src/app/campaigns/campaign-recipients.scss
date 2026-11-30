@@ -9,6 +9,9 @@
 
 :host { display: block; }
 
+/* Row number, in front of the phone so it shows in the table and in the stacked cards alike. */
+.idx { color: var(--hint); font-variant-numeric: tabular-nums; }
+
 .head {
   display: flex;
   align-items: flex-end;

@@ -69,6 +69,8 @@ export class LinkCard {
   readonly cancelled = output<void>();
   /** The ban card's "how to ask for a review": the page opens its checklist. */
   readonly recover = output<void>();
+  /** "Unlink number" on a linked number: the page asks first, naming its campaigns and waiting people (FEAT5). */
+  readonly unlink = output<void>();
 
   protected readonly config = signal<AppConfig | null>(null);
   protected readonly errors = signal<string[]>([]);

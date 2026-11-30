@@ -233,7 +233,7 @@
             >{{ count(p.sent) }} sent · {{ count(p.failed) }} failed{{ p.skipped ? ' · ' + count(p.skipped) + ' skipped' : '' }}
             · {{ count(p.waiting) }} waiting</span
           >
-          @if (p.running && nextIn() > 0) {
+          @if (p.running && nextIn() > 0 && !viaWeb()) {
             <span class="muted">Next message in {{ nextIn() }}s</span>
           }
         </div>
@@ -256,7 +256,7 @@
           }
         </button>
       }
-      @if (c.status === 'running') {
+      @if (c.status === 'running' && !viaWeb()) {
         <button type="button" class="btn" [disabled]="!!busy()" (click)="act('pause')">
           <i class="ti ti-player-pause" aria-hidden="true"></i>Pause
         </button>
@@ -294,6 +294,16 @@
         <i class="ti ti-copy" aria-hidden="true"></i>Duplicate
       </a>
     </div>
+
+    @if (viaWeb() && c.status === 'running') {
+      <p class="s-banner tone-info">
+        <i class="ti ti-brand-chrome" aria-hidden="true"></i>
+        <span class="grow">
+          Sending from WhatsApp Web on the computer that started it. Pause or carry on from the Wuzie bar on that
+          WhatsApp tab; if the tab is closed, it carries on once it is open again.
+        </span>
+      </p>
+    }
 
     @if (moveTargets(); as targets) {
       @if (targets.length) {

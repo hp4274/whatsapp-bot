@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wuzie Sender</title>
+<style>
+  /* Same tokens as the dashboard (web/src/styles.scss). */
+  :root {
+    --primary: #ed7e25; --primary-text: #b4500a; --primary-tint: #fff1e6; --ink: #111111; --muted: #5f6270;
+    --bg: #ffffff; --soft: #f4f4f6; --line: #e4e4ea; --danger: #c62828; --danger-tint: #fdecec;
+    /* The page ground behind the sign-in card, the indigo accent, ink on an orange fill (6.8:1; white is 2.8:1). */
+    --ground: #f7f7f9; --accent: #4f46e5; --on-primary: #111111;
+    --ease-out: cubic-bezier(.16, 1, .3, 1);
+  }
+  /* Dark, matching the dashboard's dark theme; the toggle in the header sets data-theme here and in the frame. */
+  :root[data-theme="dark"] {
+    --primary-text: #f6a05a; --primary-tint: #3a2614; --ink: #f2f2f4; --muted: #a3a6b2;
+    --bg: #17181c; --soft: #22242a; --line: #2e3038; --danger: #ef7b7b; --danger-tint: #3a1d1d;
+    --ground: #0f1013; --accent: #a5b4fc;
+    color-scheme: dark;
+  }
+  :root[data-theme="dark"] .moon, :root:not([data-theme="dark"]) .sun { display: none; }
+  /* Theme wave (popup.js applyTheme, as web/src/styles.scss): the new theme grows as a circle, so the two snapshots
+     must not crossfade. */
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  /* With the dashboard framed the wave runs in the frame; the bars around it fade along (popup.js applyTheme). */
+  :root.fading, :root.fading * { transition: background-color .5s var(--ease-out), color .5s var(--ease-out),
+                                 border-color .5s var(--ease-out), box-shadow .5s var(--ease-out) !important; }
+  * { box-sizing: border-box; }
+  /* Fills the popup card content.js places over WhatsApp Web. */
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; overflow: hidden;
+         font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  .i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+       stroke-linecap: round; stroke-linejoin: round; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  /* Top bar: close · logo · tabs · business initials */
+  header { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .logo { width: 30px; height: 30px; flex: none; display: block; }
+  nav { display: flex; gap: 18px; flex: 1; min-width: 0; justify-content: center; margin: 0 6px; }
+  @media (max-width: 520px) { nav { gap: 12px; } .tab .i { display: none; } }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 16px 8px 14px; border: 0; border-bottom: 2px solid transparent;
+         background: none; color: var(--muted); cursor: pointer; font-size: 14px; white-space: nowrap;
+         transition: color .15s ease, border-color .2s ease; }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--primary-text); border-bottom-color: var(--primary); font-weight: 600; }
+  .avatar { width: 34px; height: 34px; flex: none; border-radius: 8px; background: var(--primary-tint); color: var(--primary-text);
+            display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+  .icon-btn { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border: 0; border-radius: 6px;
+              background: none; color: var(--muted); cursor: pointer; }
+  .icon-btn:hover { background: var(--soft); color: var(--ink); }
+  .link { border: 0; background: none; padding: 0; cursor: pointer; color: var(--primary-text); font-weight: 600;
+          text-decoration: underline; text-underline-offset: 2px; }
+
+  /* The dashboard page, framed; fades in once loaded, over a quiet loading state. */
+  .stage { position: relative; flex: 1; min-height: 0; background: var(--soft); }
+  .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--soft);
+                  opacity: 0; transform: translateY(6px); transition: opacity .3s ease, transform .3s cubic-bezier(.2,.8,.2,1); }
+  .stage iframe.ready { opacity: 1; transform: none; }
+  .loading { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 12px; color: var(--muted); }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--primary);
+             animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .stage iframe { transition: none; transform: none; } .spinner { animation-duration: 2s; }
+  }
+
+  /* Sign in: the dashboard's split screen (web/src/app/auth/login.scss), sized to the panel. The brand-wash aside says
+     what this signs in to; it shows once the panel is 860px wide, and below that the form stands alone. */
+  #login { flex: 1; min-height: 0; overflow-y: auto; display: grid; padding: 12px; background: var(--ground); }
+  .frame { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 1120px; margin: auto;
+           overflow: hidden; border: 1px solid var(--line); border-radius: 24px; background: var(--bg);
+           animation: rise .5s var(--ease-out) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  .aside { position: relative; display: none; flex-direction: column; justify-content: space-between; gap: 32px;
+           margin: 10px; padding: 40px; overflow: hidden; border-radius: 18px;
+           background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 9%, var(--bg)) 0%,
+             color-mix(in srgb, var(--primary) 6%, var(--bg)) 55%, color-mix(in srgb, var(--primary) 16%, var(--bg)) 100%); }
+  @media (min-width: 860px) {
+    .frame { grid-template-columns: minmax(0, 54fr) minmax(0, 46fr); min-height: min(620px, 100%); }
+    .aside { display: flex; }
+  }
+  .aside > :not(.shape) { position: relative; }
+  /* Two tilted rounded slabs drifting slowly, as on the dashboard's sign-in. */
+  .shape { position: absolute; pointer-events: none; border-radius: 56px; border: 1px solid color-mix(in srgb, var(--bg) 70%, transparent);
+           animation: drift 14s var(--ease-out) infinite alternate; }
+  .shape.one { top: -80px; right: -60px; width: 280px; height: 280px; transform: rotate(22deg);
+               background: linear-gradient(150deg, color-mix(in srgb, var(--primary) 16%, transparent), color-mix(in srgb, var(--primary) 4%, transparent)); }
+  .shape.two { bottom: -110px; left: -70px; width: 260px; height: 260px; transform: rotate(-16deg); animation-delay: -7s;
+               background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 3%, transparent)); }
+  :root[data-theme="dark"] .shape { border-color: var(--line); }
+  @keyframes drift { to { translate: 0 14px; rotate: 4deg; } }
+  .badge { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; padding: 7px 14px; border: 1px solid var(--line);
+           border-radius: 999px; background: color-mix(in srgb, var(--bg) 70%, transparent); font-size: 12.5px; font-weight: 500; }
+  .badge .i { width: 16px; height: 16px; color: var(--primary); }
+  .aside h1 { margin: 0 0 12px; font-size: 32px; font-weight: 500; line-height: 1.15; letter-spacing: -1px; }
+  .aside h1 em { font-style: normal; color: var(--primary-text); }
+  .lede { max-width: 400px; margin: 0; font-size: 14px; line-height: 1.7; color: var(--muted); }
+  .feats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .feats li { display: grid; gap: 12px; padding: 14px; border: 1px solid color-mix(in srgb, var(--bg) 60%, transparent);
+              border-radius: 16px; background: color-mix(in srgb, var(--bg) 45%, transparent); backdrop-filter: blur(6px);
+              font-size: 13px; font-weight: 500; line-height: 1.4; }
+  .feats li.first { border-color: var(--line); background: var(--bg); }
+  .tile { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--soft); }
+  .tile .i { width: 16px; height: 16px; }
+  .feats .first .tile { background: var(--primary); color: var(--on-primary); }
+
+  .side { display: flex; padding: 32px 22px; }
+  @media (min-width: 560px) { .side { padding: 36px; } }
+  .form-wrap { width: 100%; max-width: 380px; margin: auto; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 26px; }
+  .brand img { width: 34px; height: 34px; }
+  .brand span { font-size: 21px; font-weight: 600; letter-spacing: -.6px; }
+  .head h2 { margin: 0 0 6px; font-size: 22px; font-weight: 500; }
+  .head p { margin: 0 0 20px; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+  .alert { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border-radius: 12px;
+           font-size: 13px; line-height: 1.55; }
+  .alert .i { width: 16px; height: 16px; margin-top: 1px; }
+  .alert.error { background: var(--danger-tint); color: var(--danger); }
+  .alert.note { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
+  .field { display: grid; gap: 6px; margin-bottom: 14px; }
+  .field > label { font-size: 13px; font-weight: 600; }
+  .box { position: relative; }
+  .box > .i { position: absolute; top: 50%; left: 14px; width: 17px; height: 17px; color: var(--muted); transform: translateY(-50%);
+              pointer-events: none; }
+  .box input { width: 100%; height: 44px; padding: 0 14px 0 42px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+               transition: border-color .2s ease, box-shadow .2s ease; }
+  .box input::placeholder { color: var(--muted); opacity: .8; }
+  .box input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-tint); }
+  #password { padding-right: 46px; }
+  .eye { position: absolute; top: 50%; right: 5px; display: grid; place-items: center; width: 34px; height: 34px; border: 0;
+         border-radius: 9px; background: none; color: var(--muted); cursor: pointer; transform: translateY(-50%); }
+  .eye:hover { background: var(--soft); color: var(--ink); }
+  .eye .i { width: 17px; height: 17px; }
+  .eye .off, .eye[aria-pressed="true"] .on { display: none; }
+  .eye[aria-pressed="true"] .off { display: block; }
+  .row { display: flex; justify-content: flex-end; margin: -2px 0 18px; }
+  .forgot { padding: 0; border: 0; background: none; font-size: 13px; font-weight: 500; cursor: pointer; transition: color .2s ease; }
+  .forgot:hover { color: var(--primary-text); }
+  /* Full-width ink button that turns brand orange on hover, with ink on the orange. */
+  .go { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; border: 0;
+        border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 14.5px; font-weight: 500; cursor: pointer;
+        transition: background .3s var(--ease-out), color .3s var(--ease-out), transform .2s ease; }
+  .go .i { width: 16px; height: 16px; transition: transform .3s var(--ease-out); }
+  .go:hover:not(:disabled) { background: var(--primary); color: var(--on-primary); }
+  .go:hover:not(:disabled) .i { transform: translateX(3px); }
+  .go:active:not(:disabled) { transform: scale(.99); }
+  .go:disabled { opacity: .6; cursor: progress; }
+  .ver { margin: 22px 0 0; font-size: 11.5px; color: var(--muted); text-align: center; }
+  @media (prefers-reduced-motion: reduce) {
+    .frame, .shape { animation: none; }
+    .go, .go .i { transition: none; }
+  }
+
+  footer { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line);
+           font-size: 12px; color: var(--muted); }
+  footer .left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+  footer .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { padding: 4px 10px; border-radius: 999px; background: var(--primary-tint); color: var(--primary-text); white-space: nowrap; }
+  .pill.out { background: var(--danger-tint); color: var(--danger); }
+</style>
+</head>
+<body>
+<header>
+  <button class="icon-btn" id="collapse" type="button" aria-label="Close the panel">
+    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l5 5l-5 5"/><path d="M13 7l5 5l-5 5"/></svg>
+  </button>
+  <img class="logo" src="logo.svg" alt="Wuzie">
+  <nav id="tabs" hidden role="tablist" aria-label="Wuzie Sender">
+    <button class="tab" role="tab" data-page="campaign" aria-selected="true" type="button">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14l11 -11"/><path d="M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/></svg>
+      New campaign
+    </button>
+    <button class="tab" role="tab" data-page="campaigns" aria-selected="false" type="button">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l4 -6l4 2l4 -5l4 4"/></svg>
+      Reports
+    </button>
+    <button class="tab" id="more" type="button">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z"/></svg>
+      More features
+    </button>
+  </nav>
+  <button class="icon-btn" id="theme" type="button" aria-label="Switch theme" title="Switch theme">
+    <svg class="i moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z"/></svg>
+    <svg class="i sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></svg>
+  </button>
+  <div class="avatar" id="avatar" hidden aria-hidden="true"></div>
+</header>
+
+<section id="login" hidden>
+  <div class="frame">
+    <aside class="aside">
+      <span class="shape one" aria-hidden="true"></span>
+      <span class="shape two" aria-hidden="true"></span>
+      <div>
+        <span class="badge">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l1.65 -3.8a9 9 0 1 1 3.4 2.9l-5.05 .9"/><path d="M9 10a.5 .5 0 0 0 1 0v-1a.5 .5 0 0 0 -1 0v1a5 5 0 0 0 5 5h1a.5 .5 0 0 0 0 -1h-1a.5 .5 0 0 0 0 1"/></svg>
+          Wuzie Sender for WhatsApp Web
+        </span>
+        <h1>Your WhatsApp.<br>Every <em>campaign.</em></h1>
+        <p class="lede">Send campaigns with buttons and carousels from this WhatsApp Web tab. Every message is recorded on Wuzie.</p>
+      </div>
+      <ul class="feats">
+        <li class="first">
+          <span class="tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.698 4.034l16.302 7.966l-16.302 7.966a.503 .503 0 0 1 -.546 -.124a.555 .555 0 0 1 -.12 -.568l2.468 -7.274l-2.468 -7.274a.555 .555 0 0 1 .12 -.568a.503 .503 0 0 1 .546 -.124z"/><path d="M6.5 12h14.5"/></svg></span>
+          Your own number
+        </li>
+        <li>
+          <span class="tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5m0 1a1 1 0 0 1 1 -1h8a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-8a1 1 0 0 1 -1 -1z"/><path d="M22 17h-1a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1h1"/><path d="M2 17h1a1 1 0 0 0 1 -1v-8a1 1 0 0 0 -1 -1h-1"/></svg></span>
+          Buttons &amp; carousels
+        </li>
+        <li>
+          <span class="tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M15 9a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M9 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 20h14"/></svg></span>
+          Live reports
+        </li>
+      </ul>
+    </aside>
+
+    <div class="side">
+      <form id="login-form" class="form-wrap">
+        <div class="brand"><img src="logo.svg" alt=""><span>wuzie</span></div>
+        <div class="head">
+          <h2>Sign in</h2>
+          <p>Use your Wuzie business account to send from this WhatsApp Web tab.</p>
+        </div>
+
+        <p class="alert error" id="login-error" role="alert" hidden>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/></svg>
+          <span id="login-error-text"></span>
+        </p>
+
+        <div class="field">
+          <label for="email">Email address</label>
+          <div class="box">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10z"/><path d="M3 7l9 6l9 -6"/></svg>
+            <input id="email" type="email" autocomplete="username" placeholder="name@company.com" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="box">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6z"/><path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/><path d="M8 11v-4a4 4 0 1 1 8 0v4"/></svg>
+            <input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+            <button class="eye" id="eye" type="button" aria-label="Show password" aria-pressed="false">
+              <svg class="i on" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"/></svg>
+              <svg class="i off" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828"/><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87"/><path d="M3 3l18 18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="row">
+          <button class="forgot" id="forgot" type="button" aria-expanded="false" aria-controls="forgot-note">Forgot password?</button>
+        </div>
+        <p class="alert note" id="forgot-note" role="status" hidden>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></svg>
+          <span>Passwords are reset by your Wuzie administrator. Ask them to issue a new one.</span>
+        </p>
+
+        <button class="go" id="go" type="submit">
+          <span>Sign in</span>
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l14 0"/><path d="M13 18l6 -6"/><path d="M13 6l6 6"/></svg>
+        </button>
+        <p class="ver" id="login-ver"></p>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- The dashboard's own pages (the campaign wizard, the campaigns and their reports), so they match it exactly. -->
+<section class="stage" id="stage" hidden>
+  <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading…</div>
+  <iframe id="app" title="Wuzie" allow="local-network-access; local-network; loopback-network; clipboard-write"></iframe>
+</section>
+
+<footer id="footer" hidden>
+  <div class="left">
+    <span class="who" id="who"></span>
+    <span class="pill" id="quota" hidden></span>
+  </div>
+  <span id="version"></span>
+  <button class="link" id="logout" type="button">Sign out</button>
+</footer>
+
+<script src="config.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

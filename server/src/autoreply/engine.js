@@ -478,10 +478,22 @@ export class AutoReplyEngine {
         // Platform rules: quiet hours, and a per-contact hourly cap against bot-to-bot loops.
         if (this.quiet(now)) {
             this.log(msg, 'skipped', plan.replies[0]?.ruleName ?? '', 'Quiet hours: no automatic replies now', now);
+            // Asked for a person: the answer waits for the morning, but the hand-over itself (conversation opened,
+            // the bot paused, the ticket, the owner told) happens now (IN7).
+            if (plan.replies.some((r) => r.source === 'handoff')) {
+                for (const action of plan.actions) {
+                    try {
+                        this.#apply(action, msg.sender, msg);
+                    } catch {
+                        // as below: one failing action does not stop the rest
+                    }
+                }
+            }
             return results;
         }
-        // Answers to our own questions and menus are bounded by them, so the loop cap does not cut a form short.
-        const prompted = plan.replies.every((r) => r.source === 'flow' || r.source === 'menu');
+        // Answers to our own questions and menus are bounded by them, so the loop cap does not cut a form short. A
+        // request for a person is never capped either: it comes exactly when the bot is failing them (IN7).
+        const prompted = plan.replies.every((r) => r.source === 'flow' || r.source === 'menu' || r.source === 'handoff');
         let budget = prompted ? Infinity : this.#budget(msg, now);
         if (budget <= 0) {
             this.log(msg, 'skipped', plan.replies[0]?.ruleName ?? '', 'This contact already got the most automatic replies allowed this hour', now);
@@ -545,6 +557,15 @@ export class AutoReplyEngine {
         } catch (err) {
             console.error('[auto-replies] could not write the activity log:', err.message);
         }
+    }
+
+    /** For the stages outside the engine (HELP, school, FAQ): replies left this hour, and one used. */
+    budgetLeft(msg, now = new Date()) {
+        return this.#budget(msg, now);
+    }
+
+    noteHit(key, msg, now = new Date()) {
+        this.store?.recordHit(key, msg.sender, now);
     }
 
     /** Replies this contact may still get this hour (the platform's per-contact cap). */
@@ -762,7 +783,19 @@ export class AutoReplyEngine {
 }
 
 // --------------------------------------------------------------- pure bits --
-const joinText = (a, b) => [a, b].filter(Boolean).join('\n\n');
+/**
+ * Texts as one message, each paragraph once: a rule whose reply is the welcome text (the seeded Greeting is) rides
+ * behind the welcome for a new contact's "hi there", and said it twice.
+ */
+const joinText = (a, b) => {
+    const seen = new Set();
+    return [a, b].filter(Boolean).join('\n\n').split('\n\n').filter((part) => {
+        const key = part.trim();
+        if (key && seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).join('\n\n');
+};
 
 
 const INTENT_WORDS = Object.values(INTENTS).flatMap((i) => i.words);

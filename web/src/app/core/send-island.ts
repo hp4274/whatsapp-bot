@@ -148,12 +148,16 @@ function labelled(rows: readonly QueuedNext[]) {
                   </ol>
                   <!-- The countdown is its own number's, read with its queue. -->
                   @if (s.tone === 'run') {
-                    <p class="note">{{ cardNote(c.id) }}</p>
+                    <p class="note">
+                      {{ c.options.sender === 'extension' ? 'Sending from WhatsApp Web. Keep that tab open.' : cardNote(c.id) }}
+                    </p>
                   }
                 }
                 @if (canControl()) {
                   <div class="actions">
-                    @if (c.status === 'paused' && (c.options.linkHold || numberDown(c))) {
+                    @if (c.options.sender === 'extension') {
+                      <!-- Wuzie Sender pauses and carries on from its bar on the WhatsApp tab; here it can only stop. -->
+                    } @else if (c.status === 'paused' && (c.options.linkHold || numberDown(c))) {
                       <!-- Resume could only fail while its number cannot send: the way out is the number. -->
                       <button type="button" class="b" (click)="connectNumber(c)">Connect number</button>
                     } @else if (c.status === 'paused') {
@@ -837,8 +841,19 @@ export class SendIsland {
    * (the live stats only follow the selected number, so its own card reads the campaign's counts instead).
    */
   protected readonly multi = computed(
-    () => !this.wuzie() && (this.runs().length > 1 || (this.runs().length === 1 && !this.liveHere())),
+    () =>
+      !this.wuzie() &&
+      (this.runs().length > 1 || (this.runs().length === 1 && (!this.liveHere() || this.ownCard(this.runs()[0])))),
   );
+  /**
+   * A campaign the engine's counters misread (WEB6): spread over days (the engine sees one day's batch and says
+   * "Sent" on day 1), shared over numbers (one share's counts), or held with a reason (a daily limit: the engine card
+   * offered a Resume that can only fail). Its own card reads the campaign's counts and state.
+   */
+  private ownCard(c: Campaign): boolean {
+    const o = (c.options ?? {}) as { spread?: unknown; shares?: unknown[]; parentId?: unknown; statusReason?: unknown };
+    return Boolean(o.spread || o.shares?.length || o.parentId || o.statusReason);
+  }
   /** The number this page streams is sending or paused right now. */
   private readonly liveHere = computed(() => {
     const s = this.store.stats();
@@ -1397,6 +1412,23 @@ export class SendIsland {
     if (this.busy()) return;
     this.error.set('');
     this.busy.set(true);
+    // A saved campaign goes through its own record, which reaches every number it sends from; the number's engine
+    // route would only stop this number's share (WEB1). A quick bulk send has no record and uses the engine.
+    const run = !this.wuzie() ? this.currentRun() : null;
+    if (run) {
+      this.campaignsApi.action(run.id, action === 'stop' ? 'cancel' : action).subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.store.refreshStats();
+          this.loadRuns();
+        },
+        error: (err: Error) => {
+          this.busy.set(false);
+          this.error.set(err.message);
+        },
+      });
+      return;
+    }
     // One HTTP call that completes on its own; nothing to tear down.
     (this.wuzie() ? this.feed.action(action) : this.api.campaignAction(action)).subscribe({
       next: ({ stats }) => {

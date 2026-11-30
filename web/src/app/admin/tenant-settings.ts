@@ -279,7 +279,12 @@ export class TenantSettings {
   protected readonly accessActions = ACCESS_ACTIONS;
   protected readonly limitFields = PLAN_LIMIT_FIELDS;
   protected readonly limitText = limitText;
-  protected readonly safetyGroups = SAFETY_GROUPS;
+  /**
+   * With its own day (limits.ownDailyLimit) the Plan tab owns "Messages per day": here, 0 or an emptied box meant
+   * "no daily limit at all" while the hint said "use your plan's limit" (ADM5).
+   */
+  protected readonly safetyGroups = computed(() => (this.tenant().limits?.ownDailyLimit
+    ? SAFETY_GROUPS.filter((g) => g.title !== 'Daily limit') : SAFETY_GROUPS));
   protected readonly ruleServices = POLICY_SERVICES.map((key) => ({ key, label: serviceMeta(key).label }));
   /** Plan tab: shown subscription, replaced by what the server returns after each action. */
   protected readonly sub = linkedSignal<TenantSubscriptionSummary | Subscription | null>(

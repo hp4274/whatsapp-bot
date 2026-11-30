@@ -1,6 +1,8 @@
 import { Routes } from '@angular/router';
+import { unsavedChanges } from './core/unsaved';
 
 import { authGuard, homeGuard, roleGuard, sectionGuard } from './core/auth';
+import { senderGuard } from './core/sender-extension';
 
 export const routes: Routes = [
   {
@@ -56,7 +58,7 @@ export const routes: Routes = [
   {
     path: 'campaign',
     title: 'Messaging & Campaign - Wuzie',
-    canActivate: [authGuard],
+    canActivate: [authGuard, senderGuard],
     loadComponent: () => import('./campaign/campaign').then((m) => m.CampaignView),
   },
   {
@@ -81,12 +83,14 @@ export const routes: Routes = [
     path: 'auto-replies',
     title: 'Auto-Replies - Wuzie',
     canActivate: [authGuard],
+    canDeactivate: [unsavedChanges],
     loadComponent: () => import('./auto-replies/auto-replies').then((m) => m.AutoRepliesView),
   },
   {
     path: 'templates',
     title: 'Templates - Wuzie',
     canActivate: [authGuard],
+    canDeactivate: [unsavedChanges],
     loadComponent: () => import('./templates/templates').then((m) => m.TemplatesView),
   },
   {

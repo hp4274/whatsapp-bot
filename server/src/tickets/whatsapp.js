@@ -46,7 +46,7 @@ function contactOf(state, msg, create = false) {
 export function ticketInbound(state, msg, now = new Date()) {
     let mark = 0;
     try {
-        mark = state.db.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS n FROM messages').get().n;
+        mark = state.db.db.prepare('SELECT COALESCE(MAX(rowid), 0) AS n FROM messages WHERE tenant_id = ?').get(state.db.tenantId).n;
         if (!state.tickets || !hasService(state)) return mark;
         const contact = contactOf(state, msg);
         if (!contact) return mark;
@@ -80,7 +80,9 @@ export function ticketAfterInbound(state, msg, mark = 0) {
         if (!hasWord(msg.body, state.tickets.settings().keywords)) return null;
         const ticket = open(state, msg, 'Complaint word');
         if (!ticket) return null;
-        const replied = state.db.db.prepare('SELECT 1 FROM messages WHERE rowid > ? AND recipient = ? LIMIT 1').get(mark, msg.sender);
+        // This business's own reply only: another business messaging the same person says nothing here (SEC12).
+        const replied = state.db.db.prepare('SELECT 1 FROM messages WHERE rowid > ? AND tenant_id = ? AND recipient = ? LIMIT 1')
+            .get(mark, state.db.tenantId, msg.sender);
         if (!replied) {
             deliver(state, {
                 recipient: msg.sender, messageType: 'auto_reply', key: `ticket.ack.${ticket.id}`,

@@ -13,6 +13,18 @@
 -->
 @if (bare()) {
   <router-outlet />
+} @else if (embedded) {
+  <!-- Inside the Wuzie Sender panel on WhatsApp Web: the page alone; the panel has its own tabs and progress. -->
+  <main class="page embed" id="main-content">
+    @if (subscriptionEnded(); as blocked) {
+      <p class="blocked-banner" role="alert">
+        <i class="ti ti-lock" aria-hidden="true"></i>{{ blocked }}
+      </p>
+    }
+    <router-outlet />
+  </main>
+  <!-- The link popup the Campaigns pages open ("Connect" on a held campaign): it works in the panel too (WEB14). -->
+  <app-link-popup />
 } @else {
   <div class="shell" [class.is-collapsed]="collapsed()" [class.is-drawer-open]="navOpen()">
     <aside class="side" id="app-sidebar" aria-label="Sidebar">

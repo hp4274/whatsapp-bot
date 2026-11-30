@@ -157,12 +157,11 @@ export class ServiceView {
   }
 
   protected toggle(tenant: Tenant, enabled: boolean) {
-    const services = enabled
-      ? [...tenant.services, this.key()]
-      : tenant.services.filter((service) => service !== this.key());
+    // Just this one switch, against what is saved now: the list on screen may be older than another admin's change (ADM8).
+    const change = enabled ? { addServices: [this.key()] } : { removeServices: [this.key()] };
     this.busyId.set(tenant.id);
     this.error.set('');
-    this.api.updateTenant(tenant.id, { services }).subscribe({
+    this.api.updateTenant(tenant.id, change).subscribe({
       next: () => {
         this.busyId.set(null);
         this.refresh();

@@ -4,14 +4,15 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
   untracked,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
-import { Observable, of, type Subscription } from 'rxjs';
+import { Observable, of, throwError, type Subscription } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 
 import {
@@ -26,6 +27,7 @@ import {
 } from '../../core/api';
 import { Auth } from '../../core/auth';
 import type { SpreadPlan } from '../../core/api';
+import { EMBEDDED, SENDER_DOWNLOAD_URL, SenderExtension } from '../../core/sender-extension';
 import { ConfirmDialog } from '../../core/confirm-dialog';
 import { spacedPhone } from '../../contacts/contact-util';
 import { Store } from '../../core/store';
@@ -137,6 +139,9 @@ export class ReviewStep {
   private readonly campaignsApi = inject(CampaignsApi);
   private readonly channelsApi = inject(ChannelsApi);
   private readonly auth = inject(Auth);
+  private readonly router = inject(Router);
+  protected readonly extension = inject(SenderExtension);
+  protected readonly downloadUrl = SENDER_DOWNLOAD_URL;
   /** Plan rules: the plan's sending speed, and whether scheduling is allowed. */
   protected readonly policy = inject(CampaignPolicy);
 
@@ -204,6 +209,25 @@ export class ReviewStep {
     if (!list.length) return this.connected();
     return this.sendIds().some((id) => list.find((c) => c.id === id)?.health?.connected);
   });
+  /**
+   * What sends it: the user's own WhatsApp Web through the Wuzie Sender extension, or a linked number from the
+   * server. WhatsApp Web is picked while no number can send, and the person's own pick holds until that changes.
+   */
+  /** Inside the Wuzie Sender popup on WhatsApp Web: it sends from there only (the Send with choice is hidden). */
+  protected readonly embedded = EMBEDDED;
+  protected readonly sendWith = linkedSignal<'web' | 'number'>(() => (!EMBEDDED && this.canSendNow() ? 'number' : 'web'));
+  protected readonly viaWeb = computed(() => this.sendWith() === 'web');
+  /** Why WhatsApp Web cannot send this one, or null. */
+  protected readonly webBlocker = computed(() =>
+    this.extension.installed() ? null : 'Add Wuzie Sender to Chrome to send from WhatsApp Web.',
+  );
+  /** Chrome adds an extension's scripts to pages loaded after it, so the page must reload to see Wuzie Sender. */
+  protected reload(): void {
+    // Back to this draft once the extension is in: a bare /campaign would now open the panel, not the wizard (WEB10).
+    location.assign('/campaign?resume=1');
+  }
+  /** Send is possible right now: WhatsApp Web ready, or a linked number connected. */
+  protected readonly readyNow = computed(() => (this.viaWeb() ? !this.webBlocker() : this.canSendNow()));
   /** Only admins may open the WhatsApp page; agents are told to ask one. */
   protected readonly isAdmin = computed(() => this.auth.atLeast('admin'));
   /** The numbers another campaign is sending from right now. */
@@ -523,6 +547,10 @@ export class ReviewStep {
   });
 
   constructor() {
+    // WhatsApp Web sends while the browser is open, so only now: no later, no spread over days.
+    effect(() => {
+      if (this.viaWeb() && untracked(this.draft.scheduleMode) !== 'now') this.draft.scheduleMode.set('now');
+    });
     this.policy.load();
     this.loadNumbers();
     this.store.watch(['channels', 'connection'], () => this.loadNumbers());
@@ -649,7 +677,8 @@ export class ReviewStep {
     this.error.set('');
     this.draftSaved.set(null);
     this.busy.set(true);
-    this.draft.save().subscribe({
+    // On the number switched on under "Send from", not the one the page happens to have open (WEB3).
+    this.draft.save(this.numbers().length > 1 ? (this.sendIds()[0] ?? null) : null).subscribe({
       next: (campaign) => {
         this.busy.set(false);
         this.draftSaved.set(campaign);
@@ -692,8 +721,13 @@ export class ReviewStep {
       this.error.set(this.blockers()[0]);
       return;
     }
-    const now = d.scheduleMode() === 'now';
-    if (now && !this.canSendNow()) {
+    const web = this.viaWeb();
+    const now = web || d.scheduleMode() === 'now';
+    if (web && this.webBlocker()) {
+      this.error.set(this.webBlocker() ?? '');
+      return;
+    }
+    if (!web && now && !this.canSendNow()) {
       this.error.set('Link a WhatsApp number before sending now - or schedule it instead.');
       return;
     }
@@ -703,14 +737,34 @@ export class ReviewStep {
     }
     this.confirmSend.set(false);
     this.busy.set(true);
-    const ids = this.sendIds();
+    // WhatsApp Web sends it all from one browser: no number to pick, nothing to share out.
+    const ids = web ? [] : this.sendIds();
     // An edited campaign keeps its own number, so every other one switched on gets a copy.
-    d.save(this.numbers().length > 1 ? ids[0] : null)
+    d.save(this.numbers().length > 1 && !web ? ids[0] : null)
       .pipe(
         switchMap((campaign) => {
+          // A campaign saved earlier keeps its own number, which always sends a share: switched off, it must not (WEB3).
+          if (ids.length && campaign.channelId != null && !ids.includes(campaign.channelId)) {
+            const own = this.numbers().find((n) => n.id === campaign.channelId)?.displayName ?? 'another number';
+            return throwError(() => new Error(`This campaign was saved on ${own}. Switch that number on under "Send from", or duplicate the campaign to send it from the others.`));
+          }
           const shared = ids.filter((id) => id !== campaign.channelId);
           return shared.length
-            ? this.campaignsApi.split(campaign.id, shared).pipe(map((r) => r.campaigns))
+            ? this.campaignsApi.split(campaign.id, shared).pipe(
+                map((r) => r.campaigns),
+                // Saved (scheduled, for a later send) but not shared out: back to a draft, or at its time it would all
+                // go from one number while the page said it failed (WEB7). The message says what is left.
+                catchError((err: Error) =>
+                  (campaign.status === 'scheduled'
+                    ? this.campaignsApi.update(campaign.id, { status: 'draft' }).pipe(catchError(() => of(null)))
+                    : of(null)
+                  ).pipe(
+                    switchMap(() =>
+                      throwError(() => new Error(`${err.message.replace(/\.$/, '')}. It was kept as a draft, not scheduled.`)),
+                    ),
+                  ),
+                ),
+              )
             : of([campaign]);
         }),
         switchMap((all) => this.checkMissing(all[0].id).pipe(map(() => all))),
@@ -730,6 +784,10 @@ export class ReviewStep {
               'primary',
             );
             d.goTo(3);
+            return;
+          }
+          if (web) {
+            this.startOnWeb(campaign);
             return;
           }
           // The server starts every number together; each sends its share at its own pace.
@@ -774,6 +832,48 @@ export class ReviewStep {
         return [];
       }),
     ];
+  }
+
+  /**
+   * The server writes everyone's message and marks the campaign as the extension's; the extension then takes the
+   * list and opens WhatsApp Web. Its reports fill the campaign page like any run's.
+   */
+  private startOnWeb(campaign: Campaign): void {
+    const d = this.draft;
+    const failed = (why: string): void => {
+      this.busy.set(false);
+      d.result.set({ campaign, started: false, error: why.charAt(0).toUpperCase() + why.slice(1) });
+      this.store.setStatus(`Campaign saved but not started: ${why}`, 'warning');
+      d.goTo(3);
+    };
+    // Before the server starts it: an outdated extension is told to update while the campaign is still a draft (EXT10).
+    if (this.extension.outdated()) {
+      failed('Wuzie Sender needs an update: download it again from the install card and load it in Chrome, then send again.');
+      return;
+    }
+    this.campaignsApi.extensionStart(campaign.id).subscribe({
+      next: (started) => {
+        this.extension.send(this.auth.token() ?? '', started).then(
+          () => {
+            this.busy.set(false);
+            const n = started.recipients.length;
+            // Opted out and repeated numbers are left out by the server; a retarget's size is only known there.
+            const skipped = d.source() === 'retarget' ? 0 : Math.max(0, this.size() - n);
+            d.result.set({ campaign: started.campaign, started: true, queued: n, skipped });
+            this.store.setStatus(`Campaign started on WhatsApp Web: ${n} ${n === 1 ? 'person' : 'people'}`, 'primary');
+            // Straight to its report: every number waiting, the one going now as Sending, live.
+            void this.router.navigate(['/campaigns', started.campaign.id]);
+          },
+          (err: Error) => {
+            // Started here but never taken: stop it, or its page reads "Sending" with nobody sending. It cannot be
+            // started again, so the words say what to do instead of "start it later" (WEB11).
+            this.campaignsApi.action(campaign.id, 'cancel').subscribe({ error: () => undefined });
+            failed(`${err.message.replace(/\.$/, '')}. This campaign was stopped: duplicate it to send it again.`);
+          },
+        );
+      },
+      error: (err: Error) => failed(err.message),
+    });
   }
 
   private start(campaign: Campaign): void {

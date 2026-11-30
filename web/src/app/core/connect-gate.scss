@@ -53,6 +53,26 @@
   margin-top: var(--space-xl);
 }
 
+// The other way in (Wuzie Sender), quieter than the two buttons above it.
+.gate p.alt {
+  display: flex;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border-color);
+  font-size: 13px;
+
+  i {
+    font-size: 18px;
+    line-height: 1.3;
+  }
+
+  a {
+    color: var(--primary-text);
+    font-weight: 500;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gate {
     animation: none;

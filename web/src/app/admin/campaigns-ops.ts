@@ -87,6 +87,8 @@ export class CampaignsOps {
   protected readonly error = signal<string | null>(null);
   protected readonly rows = signal<readonly OpsCampaign[]>([]);
   protected readonly killSwitch = signal<boolean | null>(null);
+  /** The server sent its newest 500 only (ADM7): said under the list. */
+  protected readonly truncated = signal(false);
   protected readonly filter = signal<CampaignFilter>('all');
   /** Row id with a request in flight, so its buttons disable and nothing double-fires. */
   protected readonly busy = signal<number | null>(null);
@@ -192,8 +194,9 @@ export class CampaignsOps {
       .list(this.filter())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ killSwitch, campaigns }) => {
+        next: ({ killSwitch, campaigns, truncated }) => {
           this.killSwitch.set(killSwitch);
+          this.truncated.set(Boolean(truncated));
           this.rows.set(campaigns);
           this.loading.set(false);
         },

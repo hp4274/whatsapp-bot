@@ -835,6 +835,9 @@ export class TenancyApi {
     patch: Partial<{
       status: Tenant['status'];
       services: string[];
+      /** One service on or off against what is saved now (ADM8), instead of a whole list. */
+      addServices: string[];
+      removeServices: string[];
       controls: Partial<TenantControls>;
     }>,
   ): Observable<{ tenant: Tenant }> {
@@ -1401,9 +1404,14 @@ export class ContactsApi {
     sort?: ContactSort | '';
     dir?: 'asc' | 'desc';
   }): Observable<Blob> {
+    // Hand-picked rows go in the body: a few thousand ids do not fit in an address (431, FEAT13).
+    if (target.ids?.length) {
+      return this.http
+        .post('/api/contacts/export', { ids: target.ids }, { responseType: 'blob' })
+        .pipe(catchError(toMessage));
+    }
     let params = new HttpParams();
-    if (target.ids?.length) params = params.set('ids', target.ids.join(','));
-    else if (target.filter && Object.keys(target.filter).length)
+    if (target.filter && Object.keys(target.filter).length)
       params = params.set('filter', JSON.stringify(target.filter));
     if (target.sort) params = params.set('sort', target.sort).set('dir', target.dir ?? 'asc');
     return this.http
@@ -1639,6 +1647,17 @@ export interface RetargetAudience {
 export type CampaignAudienceInput =
   Contact[] | ImportAuditOptions | RetargetAudience | ContactFilter;
 
+/** POST /campaigns/:id/extension/start: what the Chrome extension sends (core/sender-extension.ts hands it over). */
+export interface ExtensionCampaign {
+  readonly campaign: Campaign;
+  readonly recipients: readonly {
+    readonly messageId: string; readonly phone: string; readonly name: string; readonly text: string;
+    /** With buttons, a list or a carousel: the message and its block, sent as WhatsApp's own (extension/page.js). */
+    readonly native?: { readonly text: string; readonly interactive: unknown };
+  }[];
+  readonly media: { readonly id: string; readonly name: string; readonly type: string } | null;
+}
+
 export interface CampaignOptions {
   interactive?: unknown | null;
   fallbacks?: Record<string, string>;
@@ -1662,6 +1681,8 @@ export interface CampaignOptions {
   optOutLine?: boolean;
   /** Rewrite links so taps are counted; the server ignores it without a public base URL */
   trackLinks?: boolean;
+  /** Set by the server when the Chrome extension sends it from WhatsApp Web; the number's engine never touches it. */
+  sender?: 'extension';
   /** Run again every day, week or month once a run finishes; not combinable with `spread`. */
   recurrence?: CampaignRecurrence | null;
   /** Typed numbers added on top of a contacts or past-campaign audience at send time. */
@@ -1946,6 +1967,13 @@ export class CampaignsApi {
   ): Observable<CampaignStartResult> {
     return this.http
       .post<CampaignStartResult>(`/api/campaigns/${id}/${action}`, {})
+      .pipe(catchError(toMessage));
+  }
+
+  /** Start it on the Chrome extension: everyone to send to, each with their message already written. */
+  extensionStart(id: number): Observable<ExtensionCampaign> {
+    return this.http
+      .post<ExtensionCampaign>(`/api/campaigns/${id}/extension/start`, {})
       .pipe(catchError(toMessage));
   }
 

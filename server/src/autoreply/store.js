@@ -373,7 +373,7 @@ export class AutoReplyStore {
             menu: 'Menu choice', flow: 'Answer to a question', schedule: 'Outside-hours reply', help: 'HELP list',
         };
         if (SYSTEM[key]) return { label: SYSTEM[key], kind: 'system' };
-        const faq = /^faq:(d+)$/.exec(key);
+        const faq = /^faq:(\d+)$/.exec(key);
         if (faq) {
             const row = this.db.prepare('SELECT question FROM faq_items WHERE id = ? AND tenant_id = ?').get(Number(faq[1]), this.tenantId);
             return { label: row?.question || 'A deleted FAQ answer', kind: 'faq' };

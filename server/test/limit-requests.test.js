@@ -91,6 +91,7 @@ describe('limit increase requests', () => {
         assert.equal(now.messagesPerMonth, 5000);
         const safety = (await call(sup, 'GET', `/api/admin/tenants/${tenantId}/safety`)).body.safety;
         assert.equal(safety.dailyLimit, 400);
+        assert.equal(now.ownDailyLimit, true, 'the approved day replaces the plan day, or a raise above it does nothing (BIL2)');
         assert.equal((await call(sup, 'POST', `/api/admin/tenants/${tenantId}/limit-requests/${id}/decline`)).status, 409, 'answered once');
         const log = (await call(sup, 'GET', `/api/admin/audit-logs?tenant=${tenantId}&actions=limits.approve`)).body.logs[0];
         assert.match(log.summary, /Approved more for Ask Shop: templates to 80 for 30 days/);

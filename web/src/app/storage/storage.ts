@@ -205,7 +205,8 @@ export class StorageView {
         this.draft.source.set('file');
         this.draft.adoptImport(preview);
         this.draft.goTo(1);
-        void this.router.navigateByUrl('/campaign');
+        // With state: Wuzie Sender's guard opens the wizard here for it, not a blank panel on WhatsApp Web (WEB10).
+        void this.router.navigateByUrl('/campaign', { state: { from: 'storage' } });
       },
       error: (err: Error) => this.fail(err),
     });

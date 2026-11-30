@@ -8,6 +8,7 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import { warnOnUnload } from '../core/unsaved';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import type { Subscription } from 'rxjs';
@@ -120,7 +121,7 @@ const kindOf = (mime: string): HeaderMedia['kind'] =>
   templateUrl: './templates.html',
   styleUrl: './templates.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown.escape)': 'close()' },
+  host: { '(document:keydown.escape)': 'escape($event)' },
 })
 export class TemplatesView {
   private readonly api = inject(TemplatesApi);
@@ -149,6 +150,9 @@ export class TemplatesView {
   // panel state
   protected readonly panel = signal<Panel | null>(null);
   protected readonly draft = signal<TemplateDraft>(blank());
+  /** The draft as the editor opened it: closing with changes asks first (FEAT7). */
+  private openedAs = JSON.stringify(blank());
+  protected readonly dirty = computed(() => this.panel()?.mode === 'edit' && JSON.stringify(this.draft()) !== this.openedAs);
   protected readonly panelError = signal('');
   protected readonly versions = signal<TemplateVersion[] | null>(null);
   protected readonly compat = signal<string[]>([]);
@@ -246,6 +250,7 @@ export class TemplatesView {
     this.load();
     this.store.watch(['templates'], () => this.load(true));
     this.destroyRef.onDestroy(() => this.setMedia(null));
+    this.destroyRef.onDestroy(warnOnUnload(() => this.dirty()));
     // Contact search for "Preview as", debounced.
     effect((onCleanup) => {
       const search = this.asQuery().trim();
@@ -333,6 +338,7 @@ export class TemplatesView {
     this.resetMedia();
     this.previewAs(null);
     this.panelError.set('');
+    this.openedAs = JSON.stringify(this.draft());
     this.panel.set({ mode: 'edit', id: null });
   }
 
@@ -351,6 +357,7 @@ export class TemplatesView {
     this.previewAs(null);
     if (t.headerMediaId) this.loadMedia(t.headerMediaId);
     this.panelError.set('');
+    this.openedAs = JSON.stringify(this.draft());
     this.panel.set({ mode: 'edit', id: t.id });
   }
 
@@ -601,7 +608,18 @@ export class TemplatesView {
     });
   }
 
+  /**
+   * Escape closes the drawer, but not from inside a field (it closes a suggestion list or a search there), and an
+   * edited template asks first: one stray Escape threw a long draft away (FEAT7).
+   */
+  protected escape(event: Event): void {
+    const el = event.target as HTMLElement | null;
+    if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    this.close();
+  }
+
   protected close(): void {
+    if (this.dirty() && !this.busy() && !confirm('Close without saving? Your changes to this template will be lost.')) return;
     if (!this.busy() && this.panel()) {
       this.panel.set(null);
       this.spam.set(null);

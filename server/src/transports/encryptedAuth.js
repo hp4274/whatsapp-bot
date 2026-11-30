@@ -39,13 +39,18 @@ export async function writeAtomic(file, bytes) {
 
 const fixFileName = (file) => file?.replace(/\//g, '__')?.replace(/:/g, '-');
 
-export async function useEncryptedAuthState(folder) {
+/**
+ * `seal: false` (WHATSAPP_ENCRYPT_AUTH off) keeps the files plaintext, as Baileys' own state does, but still writes each
+ * through a temp file and a rename: Baileys truncates and rewrites in place, so a kill mid-write lost the login (TR8).
+ */
+export async function useEncryptedAuthState(folder, { seal = true } = {}) {
     const { BufferJSON, initAuthCreds, proto } = await import('@whiskeysockets/baileys');
     await fs.mkdir(folder, { recursive: true });
 
     const writeData = (data, file) => {
         const filePath = path.join(folder, fixFileName(file));
-        return withLock(filePath, () => writeAtomic(filePath, encryptBuffer(Buffer.from(JSON.stringify(data, BufferJSON.replacer)))));
+        const bytes = Buffer.from(JSON.stringify(data, BufferJSON.replacer));
+        return withLock(filePath, () => writeAtomic(filePath, seal ? encryptBuffer(bytes) : bytes));
     };
     const readData = (file) => {
         const filePath = path.join(folder, fixFileName(file));
@@ -64,7 +69,7 @@ export async function useEncryptedAuthState(folder) {
             } catch {
                 return null; // a damaged plaintext file reads as missing, as it does in Baileys' own state
             }
-            await writeAtomic(filePath, encryptBuffer(raw)); // written before the flag: seal it now
+            if (seal) await writeAtomic(filePath, encryptBuffer(raw)); // written before the flag: seal it now
             return value;
         });
     };

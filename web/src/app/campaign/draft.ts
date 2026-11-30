@@ -694,8 +694,11 @@ export class CampaignDraft {
     }
   });
 
+  /** An attachment on its way up: the campaign waits for it, or it would go with the old file or none (WEB4). */
+  readonly uploading = signal(false);
+
   readonly messageReady = computed(
-    () => this.message().trim().length > 0 && this.interactiveErrors().length === 0,
+    () => this.message().trim().length > 0 && this.interactiveErrors().length === 0 && !this.uploading(),
   );
 
   /** "When & send" opens only once both earlier steps are ready. */
@@ -964,10 +967,28 @@ export class CampaignDraft {
    */
   /** `channelId`: the number a new campaign sends from; an edited one keeps its own. */
   save(channelId?: number | null): Observable<Campaign> {
-    const id = this.editingId();
     const body = this.buildCreate();
-    const request =
-      id !== null ? this.campaignsApi.update(id, body) : this.campaignsApi.create(body, channelId);
+    // The campaign this draft was saved as may have been started or deleted since (from the list, another tab): then
+    // this is a new campaign, not a refused update on every try (WEB8).
+    const saved = this.editingId();
+    const editable =
+      saved === null
+        ? of(null)
+        : this.campaignsApi.get(saved).pipe(
+            map(({ campaign }) => {
+              const started = (campaign.options?.spread?.cursor ?? 0) > 0;
+              return EDITABLE.includes(campaign.status) && !started ? saved : null;
+            }),
+            catchError(() => of(null)),
+          );
+    let id: number | null = null;
+    const request = editable.pipe(
+      switchMap((still) => {
+        id = still;
+        if (still === null) this.editingId.set(null);
+        return still !== null ? this.campaignsApi.update(still, body) : this.campaignsApi.create(body, channelId);
+      }),
+    );
     return request.pipe(
       tap(({ campaign }) => this.editingId.set(campaign.id)),
       switchMap((res) => this.keepFileContacts().pipe(map(() => res))),
@@ -1033,6 +1054,13 @@ export class CampaignDraft {
         if (mode === 'edit' && (!EDITABLE.includes(campaign.status) || started)) {
           return throwError(
             () => new Error(`"${campaign.name}" has already started - duplicate it instead.`),
+          );
+        }
+        // Shared over several numbers: an edit would change only this number's copy, and the others would still send
+        // the old text to their people (WEB2).
+        if (mode === 'edit' && (campaign.numbers?.length ?? 0) > 1) {
+          return throwError(
+            () => new Error(`"${campaign.name}" sends from ${campaign.numbers!.length} numbers - stop it, then duplicate it to change it.`),
           );
         }
         this.applyCampaign(campaign, mode);

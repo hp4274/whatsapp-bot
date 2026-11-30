@@ -330,6 +330,23 @@ export class ShopPanel {
   }
 
   // Orders / bookings ---------------------------------------------------------
+  /**
+   * A status that tells the customer something they cannot un-read (cancelled, refunded, no show) asks first; an arrow
+   * key on a focused select changes it too (FEAT9). Others go at once, as before.
+   */
+  protected readonly asking = signal<{ order: ShopOrder; status: string } | null>(null);
+
+  protected pick(o: ShopOrder, event: Event): void {
+    const status = this.text(event);
+    if (['cancelled', 'refunded', 'no_show'].includes(status)) this.asking.set({ order: o, status });
+    else this.move(o, { status });
+  }
+
+  /** The select keeps showing the order's real status after a "Cancel" on the question. */
+  protected refreshSelect(): void {
+    this.state.update((s) => (s ? { ...s, orders: [...s.orders] } : s));
+  }
+
   protected move(o: ShopOrder, body: { status?: string; payment?: 'paid' }): void {
     this.busyOrder.set(o.id);
     this.api.moveOrder(this.mode(), o.id, body).subscribe({

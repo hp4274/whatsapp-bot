@@ -33,10 +33,9 @@ export function saveLeadSettings(database, patch = {}) {
     return next;
 }
 
-const OPEN = ['new', 'contacted', 'qualified'];
 
 /**
- * One open lead per person: made from their message when the business switched capture on and the platform allows
+ * One lead per person, ever: made from their message when the business switched capture on and the platform allows
  * it. Returns the new lead, or null when nothing was made.
  */
 export async function captureLead(state, message, now = new Date()) {
@@ -48,7 +47,9 @@ export async function captureLead(state, message, now = new Date()) {
     if (!/^\d{6,15}$/.test(phone)) return null; // groups and broadcasts are not people
 
     const existing = state.contacts.getByPhone(phone) ?? state.contacts.getByPhone(state.contacts.normalize(phone, true));
-    if (existing && OPEN.some((status) => state.objects.count({ type: 'lead', contactId: existing.id, status }))) return null;
+    // Once per person, as the page promises: a lead closed as converted or lost is a customer, or someone who said
+    // no, and must not be chased again as a new lead whenever they write (IN9).
+    if (existing && state.objects.count({ type: 'lead', contactId: existing.id })) return null;
     const cap = ruleCap(policy, 'leads.maxAutoPerDay');
     const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     if (cap && state.objects.count({ type: 'lead', filter: { source: 'whatsapp' }, createdSince: today }) >= cap) return null;

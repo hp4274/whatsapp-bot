@@ -1,0 +1,226 @@
+// Date and time fields, app-wide.
+//
+// The browser draws a date field's pop-up itself (Chrome's blue, the OS look) and no CSS reaches inside it, so on a
+// screen with a mouse or trackpad `core/date-picker.ts` opens the app's own (`.dp`, below) and the native icon stops
+// taking clicks: a click on it lands on the field, which opens the theme's calendar or time list instead. The field
+// still types. (The blue on the segment being typed is Chrome's own: as of Chrome 158 no page style reaches it, not
+// even !important.) Touch screens keep the phone's own picker (it follows the phone's light/dark), so none of the
+// switches below apply there.
+//
+// The icons are masks: an SVG mask only gives the shape, the colour comes from `var(--hint)`, so the icon follows
+// the theme without a hard-coded colour (as `_select.scss` keeps its caret on tokens).
+
+// Tabler "calendar" and "clock", stroked in plain black: masks read only the shape.
+$mask-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z'/%3E%3Cpath d='M16 3v4'/%3E%3Cpath d='M8 3v4'/%3E%3Cpath d='M4 11h16'/%3E%3Cpath d='M11 15h1'/%3E%3Cpath d='M12 15v3'/%3E%3C/svg%3E");
+$mask-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0'/%3E%3Cpath d='M12 7v5l3 3'/%3E%3C/svg%3E");
+
+@media (pointer: fine) {
+  input:is([type='date'], [type='datetime-local'], [type='month'], [type='time'])::-webkit-calendar-picker-indicator {
+    width: 16px;
+    height: 16px;
+    margin-left: 8px;
+    padding: 0;
+    background: var(--hint);
+    mask: $mask-calendar center / 16px no-repeat;
+    opacity: 1;
+    // The click goes to the field, where the theme's own pop-up opens (core/date-picker.ts), never Chrome's.
+    pointer-events: none;
+  }
+
+  input[type='time']::-webkit-calendar-picker-indicator {
+    mask-image: $mask-clock;
+  }
+
+  input:is([type='date'], [type='datetime-local'], [type='month'], [type='time']):not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+// ---------------------------------------------------------------- the pop-up
+// A card on the hairline with no shadow, like the dashboard's other floating panels, placed by the script.
+.dp {
+  position: fixed;
+  z-index: 1000;
+  width: 296px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  color: var(--text-color);
+  box-shadow: var(--shadow-float);
+  font-size: 13.5px;
+  animation: dp-in 160ms var(--ease) both;
+
+  &[hidden] {
+    display: none;
+  }
+
+  // A time list is a narrow column.
+  &:has(.dp-times) {
+    width: 176px;
+    padding: 6px;
+  }
+}
+
+@keyframes dp-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+.dp-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.dp-title {
+  flex: 1;
+  text-align: center;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.dp-nav,
+.dp-cell,
+.dp-time,
+.dp-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.dp-nav {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 18px;
+
+  &:hover {
+    background: var(--surface-sunken);
+    color: var(--text-strong);
+  }
+}
+
+.dp-grid {
+  display: grid;
+  gap: 2px;
+}
+
+.dp-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+
+  > span {
+    padding: 6px 0;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--hint);
+  }
+}
+
+.dp-months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dp-cell {
+  height: 36px;
+  border-radius: 10px;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+
+  .dp-months & {
+    height: 44px;
+  }
+
+  &.is-out {
+    color: var(--hint);
+  }
+
+  &.is-today {
+    box-shadow: inset 0 0 0 1px var(--primary);
+    color: var(--primary-text);
+    font-weight: 600;
+  }
+}
+
+.dp-cell,
+.dp-time {
+  &:hover:not(:disabled) {
+    background: var(--surface-sunken);
+  }
+
+  // Ink on the orange fill (6.8:1; white is 2.8:1), as every primary surface.
+  &.is-picked,
+  &.is-picked:hover {
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 600;
+    box-shadow: none;
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+}
+
+.dp-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+}
+
+.dp-link {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-weight: 500;
+  color: var(--primary-text);
+
+  &:hover {
+    background: var(--primary-tint);
+  }
+}
+
+.dp-times {
+  display: grid;
+  gap: 2px;
+  max-height: 264px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dp-time {
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dp {
+    animation: none;
+  }
+}

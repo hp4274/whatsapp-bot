@@ -39,8 +39,20 @@ const rules = async (values) => {
     const res = await call(admin, 'PUT', '/api/admin/policy/tenant:1', { values });
     assert.equal(res.status, 200, JSON.stringify(res.body));
 };
-const last = (phone) => db.db.prepare('SELECT message FROM messages WHERE recipient LIKE ? ORDER BY rowid')
-    .all(`%${phone.slice(-10)}%`).map((r) => r.message).at(-1) ?? '';
+const history = (phone) => db.db.prepare('SELECT message FROM messages WHERE recipient LIKE ? ORDER BY rowid')
+    .all(`%${phone.slice(-10)}%`).map((r) => r.message);
+/** What the customer got: the sandbox number's outbox, once every message to them went (History has the code masked). */
+const last = async (phone) => {
+    const rt = app.locals.runtimeFor(1);
+    const { outboxPath } = rt.runtimeFor(rt.channels.getDefault()).state.transport;
+    const end = Date.now() + 5000;
+    for (;;) {
+        const lines = fs.existsSync(outboxPath)
+            ? fs.readFileSync(outboxPath, 'utf8').split('\n').filter((l) => l.split('\t')[2]?.endsWith(phone.slice(-10))) : [];
+        if (lines.length >= history(phone).length || Date.now() > end) return lines.length ? JSON.parse(lines.at(-1).split('\t')[3]) : '';
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+};
 const codeIn = (text) => /^(\d{4,8}) is your/.exec(text)?.[1];
 const send = (body, k = key) => call(k, 'POST', '/api/v1/otp/send', body);
 const verify = (body, k = key) => call(k, 'POST', '/api/v1/otp/verify', body);
@@ -96,10 +108,11 @@ describe('WhatsApp OTP', () => {
         assert.equal(sent.body.phone, '919800000301');
         assert.equal(sent.body.status, 'sent');
         assert.match(sent.body.id, /^otp_[0-9a-f]{16}$/);
-        const text = last('9800000301');
+        const text = await last('9800000301');
         assert.match(text, /^\d{6} is your Asha Store verification code\. It expires in 5 minutes\./);
         const code = codeIn(text);
         assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM otp_codes WHERE code_hash = ?').get(code).n, 0, 'never the code itself');
+        assert.match(history('9800000301').at(-1), /^•{6} is your Asha Store/, 'History keeps it masked (FEAT3)');
 
         const wrong = await verify({ id: sent.body.id, code: code === '000000' ? '111111' : '000000' });
         assert.deepEqual(wrong.body, { valid: false, reason: 'wrong_code', attemptsLeft: 4 });
@@ -123,14 +136,14 @@ describe('WhatsApp OTP', () => {
     it('blocks after too many wrong codes, and expires', async () => {
         await call(owner, 'PUT', '/api/otp/settings', { maxAttempts: 2 });
         const sent = await send({ phone: '9800000302' });
-        const code = codeIn(last('9800000302'));
+        const code = codeIn(await last('9800000302'));
         const bad = code === '000000' ? '111111' : '000000';
         assert.equal((await verify({ id: sent.body.id, code: bad })).body.reason, 'wrong_code');
         assert.deepEqual((await verify({ id: sent.body.id, code: bad })).body, { valid: false, reason: 'too_many_attempts', attemptsLeft: 0 });
         assert.equal((await verify({ id: sent.body.id, code })).body.reason, 'too_many_attempts', 'even the right code');
 
         const late = await send({ phone: '9800000303' });
-        const lateCode = codeIn(last('9800000303'));
+        const lateCode = codeIn(await last('9800000303'));
         db.db.prepare('UPDATE otp_codes SET expires_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', late.body.id);
         assert.equal((await verify({ id: late.body.id, code: lateCode })).body.reason, 'expired');
         assert.equal((await call(key, 'GET', `/api/v1/otp/${late.body.id}`)).body.status, 'expired');
@@ -152,7 +165,7 @@ describe('WhatsApp OTP', () => {
     it('a custom code, when the plan allows it', async () => {
         const mine = await send({ phone: '9800000305', code: '4242' });
         assert.equal(mine.status, 201);
-        assert.match(last('9800000305'), /^4242 is your/);
+        assert.match(await last('9800000305'), /^4242 is your/);
         assert.equal((await verify({ id: mine.body.id, code: '4242' })).body.valid, true);
         assert.equal((await send({ phone: '9800000306', code: '12' })).body.error, 'invalid_code');
         await rules({ 'otp.allowCustomCode': false });
@@ -181,7 +194,7 @@ describe('WhatsApp OTP', () => {
         assert.equal(res.status, 201, JSON.stringify(res.body));
         assert.equal(res.body.otp.source, 'test');
         assert.equal(res.body.otp.status, 'pending');
-        assert.match(last('9800000309'), /Asha Store/);
+        assert.match(await last('9800000309'), /Asha Store/);
         assert.equal((await call(owner, 'POST', '/api/otp/test', { phone: 'x' })).status, 400);
 
         // The page then checks the code it got, the way the customer's app would.
@@ -189,7 +202,7 @@ describe('WhatsApp OTP', () => {
         const wrong = await call(owner, 'POST', '/api/otp/test/verify', { id, code: '00000000' });
         assert.equal(wrong.body.result.reason, 'wrong_code');
         assert.equal(wrong.body.otp.attempts, 1);
-        const right = await call(owner, 'POST', '/api/otp/test/verify', { id, code: codeIn(last('9800000309')) });
+        const right = await call(owner, 'POST', '/api/otp/test/verify', { id, code: codeIn(await last('9800000309')) });
         assert.equal(right.body.result.valid, true);
         assert.equal(right.body.otp.status, 'verified');
         assert.equal((await call(owner, 'POST', '/api/otp/test/verify', { id, code: '' })).status, 400);

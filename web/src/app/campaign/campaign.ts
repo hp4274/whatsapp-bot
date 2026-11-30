@@ -270,6 +270,8 @@ export class CampaignView implements OnInit {
   private prefillTemplate(id: number): void {
     this.templatesApi.get(id).subscribe({
       next: ({ template }) => {
+        // As every other prefill: off the last send's result screen first, or it stays up over the template (WEB12).
+        this.leaveResult();
         const t = template;
         this.draft.message.set(t.body ?? '');
         this.draft.templateId.set(t.id ?? id);

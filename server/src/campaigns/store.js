@@ -14,13 +14,13 @@
  * can drive a campaign with a fake manager and no transport.
  */
 
-import { toCsv, withFallbacks } from '../campaign/importer.js';
-import { contactZone, shuffle } from '../campaign/humanize.js';
+import { fieldsOf, renderMessage, toCsv, withFallbacks } from '../campaign/importer.js';
+import { contactZone, contentError, shuffle } from '../campaign/humanize.js';
 import { PACING_PRESETS } from '../campaign/safety.js';
 import { dayKey, daysBetween, isDateKey, isEarlyContinue, nextDayAt, spreadPlan, todaysBatch } from '../campaign/spread.js';
 import { linkClicksByRecipient } from '../links/store.js';
 import { ErrorCode, FRIENDLY, normalizeError } from '../messaging/errors.js';
-import { InteractiveError, normalizeInteractive, personalizeInteractive } from '../messaging/interactive.js';
+import { InteractiveError, normalizeInteractive, personalizeInteractive, renderFallbackText } from '../messaging/interactive.js';
 import { campaignRefusal } from '../policy/campaignOps.js';
 import { Status, contactContext, utcNow } from '../protocol.js';
 
@@ -33,6 +33,8 @@ const FINAL = Object.freeze(['done', 'cancelled']);
 
 /** The queue depth a campaign still has in flight, by message status. */
 const OPEN_STATUSES = Object.freeze(['QUEUED', 'SENDING']);
+/** The most rows contacts.find answers in one call (contactStore.js). */
+const FIND_PAGE = 5000;
 
 /** Start, resume or retry with no connection: every message would fail at once. */
 export const NOT_CONNECTED = 'This WhatsApp number is not connected. Connect it on the WhatsApp page first.';
@@ -46,13 +48,17 @@ const NUMBER_UNAVAILABLE = "This campaign's WhatsApp number is paused or was rem
  */
 export const HOLD = Object.freeze({
     unlinked: 'Paused: the WhatsApp number was unlinked. Link it again on the WhatsApp page and sending carries on.',
-    banned: 'Paused: sending from this number is on hold for now. It carries on by itself once sending is available again.',
+    // Nothing retries a banned number by itself (the transport stops, the watchdog skips it): it says what to do (TR9).
+    banned: 'Paused: sending from this number is on hold for now. When WhatsApp lets it send again, press Connect on the WhatsApp page to carry on.',
     offline: 'Paused: the WhatsApp number is not connected. Sending carries on by itself once it is back online.',
     reconnect: 'Paused: the WhatsApp number is not connected. Open the WhatsApp page and press Connect to carry on.',
     numberPaused: 'Paused: sending from this number is on hold for now. It carries on once the number is available again.',
     newPhone: (phone) => `Paused: a different phone (+${phone}) was linked to this number. Resume to send the rest from it.`,
     gone: 'Paused: its WhatsApp number was deleted. Send the rest from another number, or stop it.',
 });
+
+/** How long after the extension marks a row SENDING or SENT its message's echo still counts as its own (sentFromExtension). */
+const EXTENSION_ECHO_MS = 10 * 60_000;
 
 /** Funnel buckets, cumulative: a READ row was also delivered and sent. */
 const SENT_STATUSES = Object.freeze(['SENT', 'DELIVERED', 'READ', 'SANDBOX']);
@@ -92,6 +98,7 @@ export class CampaignStore {
         this.policy = policy;
         this.replies = replies;
         this.db = database.db;
+        this.database = database; // the scoped handle, for rows written without a channel (startOnExtension)
         ensureCampaignOptionsColumn(this.db);
         this.tenantId = database.tenantId;
         this.channelId = database.channelId ?? null;
@@ -281,11 +288,27 @@ export class CampaignStore {
         }
     }
 
-    #baseAudience(campaign, { limit = 5000, offset = 0 } = {}) {
+    /**
+     * Everyone, unless `limit`/`offset` ask for a page (a spread campaign's day, a preview). It never stops at a page
+     * size: a 20,000-person campaign goes to 20,000 (SND2).
+     */
+    #baseAudience(campaign, { limit = Infinity, offset = 0 } = {}) {
         const { segmentId, audience } = campaign;
         const isObject = audience && typeof audience === 'object' && !Array.isArray(audience);
+        // contacts.find answers at most FIND_PAGE rows: read on until a short page.
+        const pages = (filter) => {
+            const out = [];
+            for (let at = offset; out.length < limit;) {
+                const want = Math.min(FIND_PAGE, limit - out.length);
+                const page = this.contacts.find(filter, { limit: want, offset: at });
+                out.push(...page);
+                if (page.length < want) break;
+                at += page.length;
+            }
+            return out;
+        };
         if (isObject && audience.retarget) {
-            return this.#retargetAudience(audience.retarget).slice(0, limit);
+            return this.#retargetAudience(audience.retarget).slice(offset, offset + limit);
         }
         if (isObject && audience.importId) {
             // Imports are resolved into an explicit list when the campaign is
@@ -293,7 +316,9 @@ export class CampaignStore {
             throw new CampaignError('that import was never resolved into a contact list; save the campaign again');
         }
         if (segmentId != null) {
-            return this.contacts.segmentContacts(segmentId, { limit }).filter((c) => c.messageable).map(toRecipient);
+            const segment = this.contacts.getSegment(segmentId);
+            if (!segment) throw new CampaignError('segment not found', 404);
+            return pages(segment.filter).filter((c) => c.messageable).map(toRecipient);
         }
         if (Array.isArray(audience)) {
             // An explicit list. A number we already know and have been asked
@@ -308,7 +333,7 @@ export class CampaignStore {
             }).filter(Boolean);
         }
         if (isObject) {
-            return this.contacts.find(audience, { limit }).filter((c) => c.messageable).map(toRecipient);
+            return pages(audience).filter((c) => c.messageable).map(toRecipient);
         }
         return [];
     }
@@ -481,8 +506,180 @@ export class CampaignStore {
     }
 
     /** `reason` (a platform admin's pause) is kept on the campaign so its owner sees why. */
+    /**
+     * Sent by the Chrome extension from the user's own WhatsApp Web (extension/), not by this number: each person
+     * gets a QUEUED row now, written as enqueueContacts writes it (own `message` column, else the body or one of its
+     * rewordings, then renderMessage), and the extension reports each row back (`extensionReport`). Stats, the done
+     * sweep and every page then read it like any campaign. `options.sender` keeps the number's engine away from it:
+     * no recovery (`recover`), no offline hold (`onNumber`), no pause, resume or retry through the number.
+     * Rows carry no channel, so the number's own anti-ban daily level is not spent by them.
+     */
+    startOnExtension(id) {
+        const campaign = this.require(id);
+        if (['running', 'paused'].includes(campaign.status)) throw new CampaignError('that campaign is already sending', 409);
+        if (FINAL.includes(campaign.status)) throw new CampaignError(`that campaign is ${campaign.status}`, 409);
+        const options = campaign.options ?? {};
+        // Buttons, lists and carousels: `native` carries each person's block for the extension to send as WhatsApp's own
+        // (extension/page.js); `text` is the same as a typed menu (renderFallbackText: "Reply 1, 2 or 3"), kept as the
+        // row's message for history and for a send without the extension's buttons.
+        const menuFor = options.interactive
+            ? (contact) => personalizeInteractive(options.interactive, withFallbacks(contactContext(contact), options.fallbacks ?? {}))
+            : null;
+        if (options.spread) throw new CampaignError('A campaign spread over several days needs a linked number.', 409);
+        this.#checkPolicy(campaign, { starting: true, except: campaign.id });
+        let text;
+        try {
+            text = this.messageText(campaign);
+        } catch (err) {
+            throw this.#notStartable(campaign, err);
+        }
+        // The plan's bulk rules, as a number's start applies them (manager.enqueueContacts, SND3): the user's own
+        // WhatsApp sends it, but it is still the business's bulk send.
+        const rules = this.manager?.bulkPolicy?.() ?? null;
+        if (options.interactive && rules?.allowInteractive === false) throw new CampaignError('Interactive buttons are not on your plan.', 403);
+        const refused = [text, ...(options.variations ?? [])].map(contentError).find(Boolean);
+        if (refused) throw new CampaignError(refused, 400);
+        const optedOut = new Set(this.database.getAllOptOuts());
+        const muted = new Set([...(this.database.bulkMutedPhones?.() ?? [])].map(digits));
+        const noOptIn = rules?.notOptedIn?.() ?? null;
+        const seen = new Set();
+        const people = this.resolveAudience(campaign).filter((contact) => {
+            const phone = digits(contact.phone);
+            if (!phone || optedOut.has(phone) || muted.has(phone) || noOptIn?.has(phone)) return false;
+            if (options.skipDuplicates !== false && seen.has(phone)) return false;
+            seen.add(phone);
+            return true;
+        });
+        if (rules?.maxRecipients && people.length > rules.maxRecipients) {
+            throw new CampaignError(`A send can reach ${rules.maxRecipients} recipients on your plan; this one has ${people.length}.`, 403);
+        }
+        if (!people.length) throw this.#notStartable(campaign, new CampaignError('that audience is empty'));
+        // Sent in a random order (the extension goes down `recipients`), so a list never goes out in the same pattern.
+        for (let i = people.length - 1; i > 0; i -= 1) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [people[i], people[j]] = [people[j], people[i]];
+        }
+        // The business-wide limits a number's start checks (manager.enqueueContacts), minus the number's own pace.
+        const kill = this.manager?.killSwitch?.();
+        if (kill) throw new CampaignError('Bulk sending is switched off right now, so a new send cannot start.', 409);
+        const cap = this.manager?.bulkPolicy?.()?.capRemaining?.();
+        if (cap?.expired) throw new CampaignError('Your subscription has ended, so nothing can be sent. Contact your provider to renew.', 402);
+        if (cap && people.length > cap.left) {
+            throw new CampaignError(`This send has ${people.length} recipients, but your business has only ${cap.left} `
+                + `messages left of its ${cap.period} cap of ${cap.cap}.`, 403);
+        }
+
+        // Before anything is written: a deleted attachment refuses here, not after the campaign already reads "Sending"
+        // with nobody to send it (EXT9).
+        const media = this.#media(campaign);
+        const pool = [text, ...(options.variations ?? [])];
+        const fields = fieldsOf(people);
+        const business = this.database.forChannel(null);
+        const recipients = [];
+        const ownTransaction = !this.db.isTransaction;
+        if (ownTransaction) this.db.exec('BEGIN');
+        try {
+            for (const contact of people) {
+                const own = String(contact.extra?.message ?? contact.extra?.custom_message ?? '').trim();
+                const body = own || pool[Math.floor(Math.random() * pool.length)];
+                const written = renderMessage(body, contact, options.fallbacks ?? {}, fields);
+                const menu = menuFor?.(contact);
+                const row = {
+                    messageId: crypto.randomUUID(), phone: digits(contact.phone), name: contact.name ?? '',
+                    text: menu ? renderFallbackText(written, menu) : written,
+                    ...(menu && { native: { text: written, interactive: menu } }),
+                };
+                business.insert({
+                    messageId: row.messageId, messageType: 'campaign', campaignId: campaignKey(campaign.id),
+                    recipient: row.phone, name: row.name, message: row.text, status: Status.QUEUED,
+                });
+                recipients.push(row);
+            }
+            this.db.prepare('UPDATE campaigns SET options = ? WHERE id = ? AND tenant_id = ?')
+                .run(JSON.stringify({ ...options, sender: 'extension', statusReason: null }), campaign.id, this.tenantId);
+            this.#set(campaign.id, { status: 'running', started_at: campaign.startedAt ?? this.now(), finished_at: null, ...this.#snapshot(campaign) });
+        } catch (err) {
+            if (ownTransaction) this.db.exec('ROLLBACK');
+            throw err;
+        }
+        if (ownTransaction) this.db.exec('COMMIT');
+        return {
+            campaign: this.get(campaign.id),
+            recipients,
+            media: media && { id: campaign.mediaId, name: media.filename ?? 'attachment', type: media.mimetype ?? '' },
+        };
+    }
+
+    /**
+     * The extension's results for a campaign it sends: SENDING when it opens that person's chat, then SENT or FAILED.
+     * Only rows of this campaign still waiting change; a SENT row stopped meanwhile (Stop drops the rest as
+     * CANCELLED) is still recorded, because it did reach the person.
+     * Returns the campaign after `stats`, which closes it once nothing waits, so the extension sees a Stop.
+     */
+    extensionReport(id, results) {
+        const campaign = this.require(id);
+        if (campaign.options?.sender !== 'extension') throw new CampaignError('that campaign is not sent by the extension', 409);
+        const update = this.db.prepare(
+            `UPDATE messages SET status = ?, error = ?, updated_at = ?, sent_at = CASE WHEN ? = 'SENT' THEN ? ELSE sent_at END
+             WHERE tenant_id = ? AND campaign_id = ? AND message_id = ? AND status IN (?, ?, ?)`);
+        const FROM = {
+            [Status.SENDING]: [Status.QUEUED, Status.QUEUED, Status.QUEUED],
+            [Status.SENT]: [Status.QUEUED, Status.SENDING, Status.CANCELLED],
+            [Status.FAILED]: [Status.QUEUED, Status.SENDING, Status.SENDING],
+        };
+        // While it runs, what a number's engine checks before each send applies here too (SND3): the platform's kill
+        // switch, the business's switches and its cap stop the campaign; someone who opted out since is skipped.
+        if (campaign.status === 'running') {
+            const stop = this.manager?.killSwitch?.() || this.manager?.sendBlock?.('campaign') || this.manager?.capBlock?.(true, 'campaign');
+            if (stop) this.cancel(campaign.id, typeof stop === 'string' ? stop : 'Bulk sending is switched off right now.');
+            const optedOut = new Set(this.database.getAllOptOuts().map(digits));
+            const drop = this.db.prepare(`UPDATE messages SET status = ?, error = ?, updated_at = ?
+                                          WHERE tenant_id = ? AND message_id = ? AND status = ?`);
+            for (const row of this.db.prepare('SELECT message_id, recipient FROM messages WHERE tenant_id = ? AND campaign_id = ? AND status = ?')
+                .all(this.tenantId, campaignKey(campaign.id), Status.QUEUED)) {
+                if (optedOut.has(digits(row.recipient))) drop.run(Status.CANCELLED, 'Not sent: they opted out', this.now(), this.tenantId, row.message_id, Status.QUEUED);
+            }
+        }
+        let recorded = 0;
+        const skipped = [];
+        for (const r of results) {
+            const now = this.now();
+            const changes = update.run(r.status, r.error ?? null, now, r.status, now, this.tenantId, campaignKey(campaign.id), r.messageId, ...FROM[r.status]).changes;
+            recorded += changes;
+            // A row the extension is about to send that was cancelled here (an opt-out): it must not go.
+            if (r.status === Status.SENDING && !changes) skipped.push(r.messageId);
+        }
+        return { recorded, skipped, ...this.stats(id) };
+    }
+
+    /**
+     * True while the extension is sending this person a campaign message, or just did (their row went SENDING or SENT
+     * in the last 10 minutes). The extension sends from WhatsApp Web on this same number, so the number sees that
+     * message as typed elsewhere, which would otherwise read as a person answering and pause the bot for them.
+     */
+    sentFromExtension(phone, now = this.now(), body = '') {
+        const since = iso(Date.parse(now) - EXTENSION_ECHO_MS);
+        const rows = this.db.prepare(
+            `SELECT m.message FROM messages m JOIN campaigns c ON c.tenant_id = m.tenant_id AND m.campaign_id = 'camp-' || c.id
+             WHERE m.tenant_id = ? AND m.recipient = ? AND m.status IN (?, ?) AND m.updated_at >= ?
+               AND json_valid(c.options) AND json_extract(c.options, '$.sender') = 'extension'`,
+        ).all(this.tenantId, digits(phone), Status.SENDING, Status.SENT, since);
+        // The echo is the campaign's own text (a buttons row keeps it in front of its typed menu); anything else the
+        // owner typed is a person answering (IN10). An echo with no text (an attachment alone) is the campaign's.
+        const said = String(body ?? '').trim().slice(0, 60);
+        return rows.some((row) => !said || String(row.message ?? '').trim().startsWith(said));
+    }
+
+    /** The number's engine never acts on a campaign the extension sends (see startOnExtension). */
+    #notOnExtension(campaign, verb) {
+        if (campaign.options?.sender === 'extension') {
+            throw new CampaignError(`This campaign sends from WhatsApp Web. ${verb} it from the Wuzie bar on the WhatsApp tab.`, 409);
+        }
+        return campaign;
+    }
+
     pause(id, reason = null) {
-        const campaign = this.#own(this.require(id));
+        const campaign = this.#own(this.#notOnExtension(this.require(id), 'Pause'));
         if (campaign.status !== 'running') throw new CampaignError(`a ${campaign.status} campaign cannot be paused`, 409);
         // Only the run the manager holds: pausing the number would halt whichever campaign it is sending now.
         // A run it does not hold (a restart) is restored paused by `recover`.
@@ -496,11 +693,14 @@ export class CampaignStore {
     }
 
     resume(id) {
-        const campaign = this.#own(this.require(id), { sends: true });
+        const campaign = this.#own(this.#notOnExtension(this.require(id), 'Resume'), { sends: true });
         if (campaign.status !== 'paused') throw new CampaignError(`a ${campaign.status} campaign cannot be resumed`, 409);
-        const live = this.#isLive(campaign);
         // No connection: every message would fail at once. A number that comes back carries a held run on by itself.
         if (this.canSend && !this.canSend()) throw new CampaignError(NOT_CONNECTED, 409);
+        // Another paused campaign holding the number's queue paused lets go first, as for a start or a retry: this
+        // resume frees this campaign only, and is not stuck behind the other's pause (SND6).
+        this.#makeRoom(campaign);
+        const live = this.#isLive(campaign);
         if (live) {
             // The manager refuses when today's budget is spent; that is its call.
             if (this.manager.resume() === false) {
@@ -600,7 +800,8 @@ export class CampaignStore {
     /** This number's campaigns in `status`; one saved without a number runs on the main number, as the sweep does. */
     onNumber(status, isDefault) {
         return this.db.prepare(
-            'SELECT id FROM campaigns WHERE tenant_id = ? AND status = ? AND (channel_id = ? OR (channel_id IS NULL AND ?))')
+            `SELECT id FROM campaigns WHERE tenant_id = ? AND status = ? AND (channel_id = ? OR (channel_id IS NULL AND ?))
+               AND NOT (json_valid(options) AND json_extract(options, '$.sender') IS 'extension')`) // not this number's to hold
             .all(this.tenantId, status, this.channelId, isDefault ? 1 : 0).map((row) => row.id);
     }
 
@@ -710,7 +911,7 @@ export class CampaignStore {
      * the message gets it twice.
      */
     retryFailed(id) {
-        this.#own(this.require(id), { queues: true });
+        this.#own(this.#notOnExtension(this.require(id), 'Send again'), { queues: true });
         const { campaign, stats } = this.stats(id);
         if (['draft', 'scheduled', 'running'].includes(campaign.status)) {
             throw new CampaignError(`a ${campaign.status} campaign has nothing to retry yet`, 409);
@@ -894,19 +1095,24 @@ export class CampaignStore {
             const campaign = row.status === 'running' ? this.stats(row.id).campaign : this.get(row.id);
             if (campaign.status !== 'done') continue;
             const { recurrence } = campaign.options;
-            const at = nextRun(campaign.scheduledAt || campaign.startedAt, recurrence.every, now);
-            if (!at || (recurrence.until && iso(at).slice(0, 10) > recurrence.until)) {
+            // Stepped from the series' first run: from the last one, a monthly send on the 31st became the 28th after
+            // February and stayed there (SND10). "Until" is a date where the campaign is, not in UTC.
+            const seriesStart = campaign.options.seriesStart || campaign.scheduledAt || campaign.startedAt;
+            const at = nextRun(seriesStart, recurrence.every, now);
+            if (!at || (recurrence.until && dayKey(at, this.#zone(campaign.options)) > recurrence.until)) {
                 this.#mergeOptions(campaign.id, { recurrenceNote: 'The repeat schedule has ended.' });
                 continue;
             }
+            // A run's own state stays with that run: who sent it (WhatsApp Web), its hold and its shares are not the
+            // next run's, or a repeat sent from WhatsApp Web could never be started, paused or recovered (SND7).
             const {
-                statusReason, nextId, recurrenceNote, previousId, spread, ...options
+                statusReason, nextId, recurrenceNote, previousId, spread, sender, linkHold, shares, parentId, ...options
             } = campaign.options;
             try {
                 const next = this.create({
                     name: campaign.name, status: 'scheduled', templateId: campaign.templateId, body: campaign.body,
                     segmentId: campaign.segmentId, audience: campaign.audience, mediaId: campaign.mediaId,
-                    scheduledAt: at, channelId: campaign.channelId, options: { ...options, previousId: campaign.id },
+                    scheduledAt: at, channelId: campaign.channelId, options: { ...options, previousId: campaign.id, seriesStart },
                 });
                 const replies = this.replies?.();
                 const rules = replies?.rules(campaignKey(campaign.id)) ?? [];
@@ -1048,9 +1254,17 @@ export class CampaignStore {
             .run(JSON.stringify(options), campaign.id, this.tenantId);
     }
 
-    /** Back to `scheduled`, due at tomorrow's start time. */
+    /**
+     * Back to `scheduled`, due at the start time of the day after the one this batch was for. Counted from "now", a
+     * batch that ran past midnight (a slow day, a late start) skipped a day and doubled the last one (SND9). Long past
+     * that (a campaign paused for days): tomorrow's start, as before, never two batches back to back.
+     */
     #bookNextDay(campaign) {
-        const at = nextDayAt(new Date(), this.#zone(campaign.options), campaign.options.spread.startTime);
+        const zone = this.#zone(campaign.options);
+        const { startTime } = campaign.options.spread;
+        const due = campaign.scheduledAt ? new Date(campaign.scheduledAt) : null;
+        let at = due && !Number.isNaN(due.getTime()) ? nextDayAt(due, zone, startTime) : null;
+        if (!at || at.getTime() <= Date.now()) at = nextDayAt(new Date(), zone, startTime);
         this.db.prepare('UPDATE campaigns SET scheduled_at = ? WHERE id = ? AND tenant_id = ?')
             .run(iso(at), campaign.id, this.tenantId);
     }
@@ -1093,6 +1307,8 @@ export class CampaignStore {
         const manager = this.manager;
         if (!campaign || !manager || !['running', 'paused'].includes(campaign.status)) return false;
         if (!this.owns(campaign)) return false;
+        // The extension holds its rows: the number restoring them would send them a second time.
+        if (campaign.options?.sender === 'extension') return false;
         if (this.#isLive(campaign)) return false;
         // Held for its number: `relinked` brings it back once the number is, not restored paused before that.
         if (campaign.status === 'paused' && campaign.options?.linkHold) return false;
@@ -1314,7 +1530,11 @@ export class CampaignStore {
         }
         const source = this.get(spec.campaignId);
         if (!source) throw new CampaignError('the campaign to retarget was not found', 404);
-        const rows = this.latestRows(source.id);
+        // Everyone the campaign reached, on each number it was shared over or moved to, not this number's part (SND5).
+        const ids = [source.id, ...(source.options?.shares ?? []).map((share) => share.id)];
+        const byPerson = new Map();
+        for (const id of ids) for (const row of this.latestRows(id)) byPerson.set(digits(row.recipient), row);
+        const rows = [...byPerson.values()];
         const replied = this.#repliedSet(source.startedAt);
         let keep;
         if (filter === 'failed') keep = (r) => r.status === 'FAILED';
@@ -1323,13 +1543,13 @@ export class CampaignStore {
             keep = (r) => ['SENT', 'DELIVERED', 'READ'].includes(r.status) && !replied.has(digits(r.recipient));
         } else if (filter === 'replied') keep = (r) => replied.has(digits(r.recipient));
         else if (filter === 'clickedLink') {
-            const tapped = linkClicksByRecipient(this.db, this.tenantId, campaignKey(source.id));
+            const tapped = new Set(ids.flatMap((id) => [...linkClicksByRecipient(this.db, this.tenantId, campaignKey(id)).keys()]));
             keep = (r) => tapped.has(digits(r.recipient));
         } else {
-            const clicks = this.#clickData(campaignKey(source.id));
+            const clicks = ids.map((id) => this.#clickData(campaignKey(id)));
             const wanted = spec.optionId == null || spec.optionId === '' ? null : String(spec.optionId);
-            keep = (r) => (clicks?.byRecipient.get(digits(r.recipient)) ?? [])
-                .some((p) => wanted === null || p.id === wanted);
+            keep = (r) => clicks.some((c) => (c?.byRecipient.get(digits(r.recipient)) ?? [])
+                .some((p) => wanted === null || p.id === wanted));
         }
         const optOuts = this.#optOuts();
         return rows.filter(keep).map((row) => {

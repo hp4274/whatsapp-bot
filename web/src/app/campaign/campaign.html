@@ -277,10 +277,17 @@
             }
           </ul>
         }
-        <p class="muted">
-          Progress shows in the island at the bottom of the screen - you can leave this page,
-          sending continues on the server.
-        </p>
+        @if (r.campaign.options.sender === 'extension') {
+          <p class="muted">
+            WhatsApp Web is sending it from this computer, and progress shows here and on the campaign page.
+            Keep the WhatsApp tab open: closing it pauses the send, and it carries on when you open it again.
+          </p>
+        } @else {
+          <p class="muted">
+            Progress shows in the island at the bottom of the screen - you can leave this page,
+            sending continues on the server.
+          </p>
+        }
       } @else {
         <h3>Scheduled</h3>
         <p>

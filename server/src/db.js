@@ -180,6 +180,9 @@ CREATE INDEX IF NOT EXISTS idx_messages_channel_recipient ON messages(tenant_id,
 -- A campaign's latest row per recipient (campaigns/store.js latestRows), history by tenant, the ban guard's window.
 CREATE INDEX IF NOT EXISTS idx_messages_campaign_recipient ON messages(tenant_id, campaign_id, recipient);
 CREATE INDEX IF NOT EXISTS idx_messages_tenant_created ON messages(tenant_id, created_at);
+-- The plan quota and billing meter (policy/campaignOps.js tenantSentSince): the same expression, so a count since the
+-- month's start reads this month's rows, not the business's whole history, several times per message (OPS4).
+CREATE INDEX IF NOT EXISTS idx_messages_tenant_sent_or_created ON messages(tenant_id, COALESCE(sent_at, created_at));
 CREATE INDEX IF NOT EXISTS idx_messages_updated_at ON messages(updated_at);
 -- One accepted job per key per tenant: the retry-safety guarantee.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_idempotency
@@ -355,10 +358,17 @@ function addTenantControlColumns(db) {
     if (consentCols.length && !consentCols.includes('channel_id')) db.exec('ALTER TABLE safety_consents ADD COLUMN channel_id INTEGER');
     // A/B campaigns: which version ('A', 'B', 'C') a row carried; NULL for everything else.
     if (!columnsOf(db, 'messages').includes('variant')) db.exec('ALTER TABLE messages ADD COLUMN variant TEXT');
+    // What a waiting reply, OTP or reminder needs besides its text (attachment, buttons, time zone), so a restart can
+    // send it as it was (CampaignManager.restoreLoose). A campaign's rows come back from the campaign instead.
+    if (!columnsOf(db, 'messages').includes('payload')) db.exec('ALTER TABLE messages ADD COLUMN payload TEXT');
     // WhatsApp messages one row went out as (a carousel is its text plus a captioned image per card); NULL = 1.
     if (!columnsOf(db, 'messages').includes('parts')) db.exec('ALTER TABLE messages ADD COLUMN parts INTEGER');
     // How many of a carousel's messages are already on the phone, so a restart or a retry sends only the rest.
     if (!columnsOf(db, 'messages').includes('parts_sent')) db.exec('ALTER TABLE messages ADD COLUMN parts_sent INTEGER');
+    // sendingLedger's history (every row a number delivered since its anchor, read before each send): covering, so the
+    // count reads the index alone, not each row's text (OPS4). Here, after `parts` exists on an older database.
+    db.exec('DROP INDEX IF EXISTS idx_messages_channel_ledger');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_messages_channel_ledger2 ON messages(tenant_id, channel_id, sent_at, status, message_type, parts, created_at)');
     // Set once a campaign message was judged for a block at 48h (stuckSent), so it is never judged again.
     if (!columnsOf(db, 'messages').includes('block_checked')) db.exec('ALTER TABLE messages ADD COLUMN block_checked INTEGER');
     // Where an audited change came from and which request made it, so the admin can open that request's log lines.
@@ -394,11 +404,20 @@ function addChannelColumns(db) {
         // When the message actually left. `created_at` is when a campaign queued it, which can be
         // days earlier; the daily budget counts the send, not the queueing.
         if (!cols.includes('sent_at')) {
-            db.exec('ALTER TABLE messages ADD COLUMN sent_at TEXT');
-            // Old rows: updated_at is the send for SENT/DELIVERED (receipts follow within minutes);
-            // a READ row's updated_at is the read, possibly a day later, so it keeps its queue time.
-            db.exec(`UPDATE messages SET sent_at = CASE WHEN status = 'READ' THEN created_at ELSE updated_at END
-                     WHERE status IN ('SENT', 'DELIVERED', 'READ')`);
+            // One transaction with its backfill (DDL is transactional in SQLite): a crash between the two left the
+            // column there and the old rows without it for good, out of every sending count (OPS11).
+            db.exec('BEGIN');
+            try {
+                db.exec('ALTER TABLE messages ADD COLUMN sent_at TEXT');
+                // Old rows: updated_at is the send for SENT/DELIVERED (receipts follow within minutes);
+                // a READ row's updated_at is the read, possibly a day later, so it keeps its queue time.
+                db.exec(`UPDATE messages SET sent_at = CASE WHEN status = 'READ' THEN created_at ELSE updated_at END
+                         WHERE status IN ('SENT', 'DELIVERED', 'READ')`);
+                db.exec('COMMIT');
+            } catch (err) {
+                db.exec('ROLLBACK');
+                throw err;
+            }
         }
     }
 }
@@ -703,14 +722,15 @@ export class Database {
             updated_at: record.updatedAt ?? now,
             sent_at: SUCCESS_STATUSES.includes(record.status) ? (record.sentAt ?? record.updatedAt ?? record.createdAt ?? now) : null,
             variant: record.variant ?? null,
+            payload: record.payload ? JSON.stringify(record.payload) : null,
         };
         this.db.prepare(`
             INSERT INTO messages (tenant_id, channel_id, message_id, message_type, direction,
                                   idempotency_key, recipient, message, status, attempt,
-                                  provider_id, error, name, campaign_id, created_at, updated_at, sent_at, variant)
+                                  provider_id, error, name, campaign_id, created_at, updated_at, sent_at, variant, payload)
             VALUES (:tenant_id, :channel_id, :message_id, :message_type, :direction,
                     :idempotency_key, :recipient, :message, :status, :attempt,
-                    :provider_id, :error, :name, :campaign_id, :created_at, :updated_at, :sent_at, :variant)
+                    :provider_id, :error, :name, :campaign_id, :created_at, :updated_at, :sent_at, :variant, :payload)
         `).run(row);
         return toRecord(row);
     }

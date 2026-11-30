@@ -16,7 +16,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, backup } from 'node:sqlite';
 
 import { logger } from './observability/logger.js';
 import { decryptFile, encryptFile, encryptionEnabled, fileKeyId } from './security/crypto.js';
@@ -98,7 +98,9 @@ export async function runBackup({ db, dataDir, now = new Date() }) {
             }
         }
         fs.mkdirSync(work, { recursive: true });
-        db.exec(`VACUUM INTO '${plain.replace(/'/g, "''")}'`);
+        // SQLite's online backup, a few hundred pages a step: the server keeps answering (and every WhatsApp
+        // socket keeps its keep-alives) while a large database is copied. VACUUM INTO froze it for the whole copy (OPS5).
+        await backup(db, plain, { rate: 500 });
         await encryptFile(plain, path.join(work, DB_FILE));
         fs.rmSync(plain, { force: true });
         let logins = 0;

@@ -219,11 +219,12 @@ export class ContactsView {
   /**
    * Where "Send campaign" can go for "every match of this view". The composer
    * only takes a saved segment or an all-of tag list as a link, so a view
-   * narrowed by search or consent, or by a segment and tags together, has none.
+   * narrowed by search, consent or "Saved from" (a number), or by a segment and tags together, has none: the link
+   * would reach more people than the view shows (FEAT2).
    * Individually ticked rows do not use it: they travel as ids (see sendCampaign).
    */
   protected readonly campaignLink = computed<{ segment: number } | { tags: string } | null>(() => {
-    if (this.search().trim() || this.consent() || this.fieldFilter()) return null;
+    if (this.search().trim() || this.consent() || this.fieldFilter() || this.channelFilter() !== null) return null;
     const segment = this.segmentId();
     const tags = this.tagFilter();
     if (segment !== null) return tags.length ? null : { segment };
@@ -259,7 +260,8 @@ export class ContactsView {
         this.tagFilter().length ||
         this.segmentId() ||
         this.consent() ||
-        this.fieldFilter(),
+        this.fieldFilter() ||
+        this.channelFilter() !== null,
     ),
   );
   protected readonly pageCount = computed(() =>

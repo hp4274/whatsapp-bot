@@ -673,6 +673,21 @@ describe('HTTP', () => {
         assert.equal(rule.stats.hits, 0, 'nothing was counted');
         await call('PUT', '/api/auto-replies/settings', { welcome: { enabled: false } });
     });
+
+    it('says a reply once when it is the welcome itself, and HELP keeps a {name|fallback} word', async () => {
+        await call('PUT', '/api/auto-replies/settings', { welcome: { enabled: true, text: 'Welcome {first_name}' } });
+        // A greeting rule written like the welcome (the seeded Greeting is): a new contact's "hey" must not get it twice.
+        await call('POST', '/api/auto-replies', { name: '', matchType: 'EXACT', keywords: ['hey'], replyBody: 'Welcome {first_name}' });
+        const hey = await call('POST', '/api/auto-replies/test', { body: 'hey', sender: '919822222222', senderName: 'Ravi Kumar', firstContact: true, at: MON_10AM.toISOString() });
+        assert.equal(hey.body.replies[0].text, 'Welcome Ravi');
+
+        await call('POST', '/api/auto-replies', { name: 'Thanks', matchType: 'EXACT', keywords: ['thanks'], replyBody: 'You are welcome, {first_name|there}! Message us any time.' });
+        await call('POST', '/api/auto-replies', { name: '', matchType: 'EXACT', keywords: ['bye'], replyBody: 'Bye {name}! See you.' });
+        const help = await call('POST', '/api/auto-replies/test', { body: 'help', sender: '919822222222', firstContact: false });
+        assert.match(help.body.replies[0].text, /^- THANKS - You are welcome, there!$/m, 'the fallback word, not "welcome, !"');
+        assert.match(help.body.replies[0].text, /^- BYE - Bye!$/m, 'a variable with no fallback leaves no stray space');
+        await call('PUT', '/api/auto-replies/settings', { welcome: { enabled: false } });
+    });
 });
 
 describe('live path: one message per inbound', () => {
@@ -760,6 +775,33 @@ describe('live path: one message per inbound', () => {
             assert.deepEqual(await settle('919822200005', 1), ['MG Road'], 'FAQ is its own service: no welcome in front');
         } finally {
             tenancy.updateTenant(1, { services: before });
+        }
+    });
+
+    it('a number linked to Wuzie gets no automatic reply, and the Activity log says why (IN2, IN5)', async () => {
+        db.db.prepare("UPDATE whatsapp_channels SET provider_account_id = '919822200099' WHERE id = (SELECT MAX(id) FROM whatsapp_channels)").run();
+        try {
+            await inbound('919822200099', 'where are you');
+            assert.deepEqual(await settle('919822200099', 1), []);
+            const log = (await call('GET', '/api/auto-replies/log')).body;
+            const rows = log.entries ?? log.items ?? log;
+            assert.ok(JSON.stringify(rows).includes('linked to Wuzie'), JSON.stringify(rows).slice(0, 400));
+        } finally {
+            db.db.prepare("UPDATE whatsapp_channels SET provider_account_id = '' WHERE provider_account_id = '919822200099'").run();
+        }
+    });
+
+    it('FAQ answers count toward the per-contact hourly cap, so two bots cannot answer each other forever (IN2)', async () => {
+        await call('PUT', '/api/auto-replies/settings', { welcome: { enabled: false }, maxPerContactHour: 2 });
+        try {
+            // One at a time, as two bots answering each other would go.
+            for (let i = 1; i <= 4; i += 1) {
+                await inbound('919822200006', 'where are you');
+                await settle('919822200006', Math.min(i, 2));
+            }
+            assert.deepEqual(textsTo('919822200006'), ['MG Road', 'MG Road'], 'the third and fourth are held by the cap');
+        } finally {
+            await call('PUT', '/api/auto-replies/settings', { welcome: { enabled: true, text: 'Welcome!' }, maxPerContactHour: 0 });
         }
     });
 });

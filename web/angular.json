@@ -71,7 +71,11 @@
           },
           "defaultConfiguration": "development",
           "options": {
-            "proxyConfig": "proxy.conf.mjs"
+            "proxyConfig": "proxy.conf.mjs",
+            "headers": {
+              "Cross-Origin-Embedder-Policy": "credentialless",
+              "Cross-Origin-Resource-Policy": "cross-origin"
+            }
           }
         },
         "test": {

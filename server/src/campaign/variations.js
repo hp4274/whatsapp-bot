@@ -69,6 +69,11 @@ export function readAiSettings(db) {
 export function saveAiSettings(db, { provider, apiKey, model, baseUrl, enabled }) {
     const put = db.prepare(`INSERT INTO platform_policy (scope, key, value, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`);
+    // The saved key goes only where it was saved for: a new provider or address without a new key drops it, or
+    // anyone allowed to edit these settings could point them at their own server and receive the key (SEC9).
+    const before = readAiSettings(db);
+    const moved = (provider !== undefined && provider !== before.provider) || (baseUrl !== undefined && baseUrl !== before.baseUrl);
+    if (moved && apiKey === undefined) apiKey = '';
     if (apiKey !== undefined) put.run(SCOPE, 'apiKey', apiKey ? encrypt(apiKey) : '', utcNow());
     if (model !== undefined) put.run(SCOPE, 'model', model, utcNow());
     if (provider !== undefined) put.run(SCOPE, 'provider', provider, utcNow());

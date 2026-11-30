@@ -122,10 +122,10 @@ export function render(state, name, vars) {
  * top queue priority, but it is still the manager's queue - pacing and the
  * super admin's daily cap apply exactly as they do to everything else.
  */
-export function deliver(state, { recipient, text, key, messageType = 'transactional', media = null, urgent = false, interactive = null }) {
+export function deliver(state, { recipient, text, key, messageType = 'transactional', media = null, urgent = false, interactive = null, historyText = null }) {
     if (!recipient) return 'skipped';
     try {
-        const input = { messageType, recipient, text, media, interactive, idempotencyKey: key };
+        const input = { messageType, recipient, text, media, interactive, idempotencyKey: key, historyText };
         // The service accepts a pre-built job verbatim when it carries a priority.
         const outcome = state.messages.send(urgent
             ? { ...messageJob({ ...input, tenantId: state.db.tenantId, channelId: state.channel.id }), priority: 0 }

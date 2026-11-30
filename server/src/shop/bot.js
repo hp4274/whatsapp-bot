@@ -135,7 +135,10 @@ async function inSession(ctx, cart, body, word) {
         return { text: settings.mode === 'booking' ? 'Cancelled. Send BOOK any time to start again.' : 'Your cart is empty now. Send MENU to start again.' };
     }
     if (cart.stage === 'address') {
-        if (body.length < 8) return { text: 'Please send your full delivery address (house, street, area, city, PIN).' };
+        // A shop word is not an address: a second CHECKOUT sent while the reply was on its way placed an order
+        // delivering to "CHECKOUT" (MOD4).
+        const shopWord = [ORDER_START, BOOK_START, STATUS, INFO, CART, CHECKOUT, PAID].some((set) => set.has(word));
+        if (shopWord || body.length < 8) return { text: 'Please send your full delivery address (house, street, area, city, PIN).' };
         return place(ctx, cart, { address: body.slice(0, 300) });
     }
     if (cart.stage === 'when') {
@@ -187,7 +190,8 @@ function add(ctx, cart, product, variant, qty) {
     const line = { productId: product.id, name: product.name, variant: variant?.name ?? '', price: variant?.price ?? product.price, qty };
     if (settings.mode === 'booking') {
         store.saveCart(phone, { mode: settings.mode, items: [line], stage: 'when', data: {} }, now);
-        return { text: `*${label(line)}* - ${ctx.money(line.price)}\n\nWhen would you like to come? Send a date and time, like *25/11 4pm* or *tomorrow 11am*.\n(Reply CANCEL to stop.)` };
+        // CLEAR, not CANCEL: CANCEL is an opt-out word, and opt-out runs first (IN4).
+        return { text: `*${label(line)}* - ${ctx.money(line.price)}\n\nWhen would you like to come? Send a date and time, like *25/11 4pm* or *tomorrow 11am*.\n(Reply CLEAR to stop.)` };
     }
     const same = cart.items.findIndex((l) => l.productId === line.productId && l.variant === line.variant);
     const items = same >= 0
@@ -418,7 +422,9 @@ export function parseWhen(text, timeZone, now = new Date()) {
         const year = d[3] ? (d[3].length === 2 ? `20${d[3]}` : d[3]) : today.slice(0, 4);
         const day = Number(d[1]);
         const month = Number(d[2]);
-        if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+        // A day the month does not have ("31/11", "30/02") is refused, not rolled into the next month (MOD5).
+        const last = new Date(Date.UTC(Number(year), month, 0)).getUTCDate();
+        if (month < 1 || month > 12 || day < 1 || day > last) return null;
         date = `${year}-${pad(month)}-${pad(day)}`;
         if (!d[3] && date < today) date = `${Number(year) + 1}-${pad(month)}-${pad(day)}`;
     }

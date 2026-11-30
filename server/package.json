@@ -13,7 +13,7 @@
     "auth:decrypt": "node scripts/auth-decrypt.js"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.16.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
@@ -23,7 +23,7 @@
     "multer": "^2.0.0",
     "nodemailer": "^7.0.13",
     "qrcode": "^1.5.4",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "puppeteer-core": "^24.38.0"

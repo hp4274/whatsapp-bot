@@ -49,7 +49,8 @@ export function rateLimit({
         const t = now();
         if (t - swept >= idleMs / 1000) {
             swept = t;
-            db.prepare('DELETE FROM rate_buckets WHERE at < ?').run(t - idleMs / 1000);
+            // Only a bucket that has refilled: dropping a drained one would hand its key a fresh burst.
+            db.prepare('DELETE FROM rate_buckets WHERE at < ? AND level + (? - at) * rate >= ?').run(t - idleMs / 1000, t, size);
         }
         const { level } = take.get({ key, size, rate, now: t });
         if (level < 1) {

@@ -589,6 +589,9 @@ describe('campaigns over HTTP', () => {
         assert.deepEqual(copy.audience.map((p) => p.name), ['P2', 'P4']);
         assert.equal(copy.channelId, other);
         assert.equal(copy.status, 'draft');
+        // Read back whole: everyone it goes to, so a duplicate copies all five, not this number's three (WEB2).
+        assert.deepEqual((await api('GET', `/api/campaigns/${own.id}`)).body.campaign.audience.map((p) => p.name).sort(),
+            ['P1', 'P2', 'P3', 'P4', 'P5']);
 
         // One campaign to the business: the copy is not listed, and starting the campaign starts both numbers.
         assert.deepEqual((await api('GET', '/api/campaigns')).body.campaigns.filter((c) => c.name === 'Shared').map((c) => c.id), [own.id]);

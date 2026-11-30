@@ -97,6 +97,11 @@ const RATE_LIMITS_TO_RESTRICT = 3;
  * restart is never one of them. Per folder, not per transport object, so a reconnect that builds a new one keeps counting.
  */
 const drops = new Map();
+/**
+ * 500s in a row with no open between, per login folder: the app builds a new transport for each watchdog try, so a
+ * count on the transport reset every time and a broken login retried forever, never asking for a QR (TR6).
+ */
+const badSessions = new Map();
 const CONNECT_TIMEOUT_MS = 60000;
 const RECONNECT_BASE_MS = 2000;
 const RECONNECT_MAX_MS = 60000;
@@ -200,7 +205,6 @@ export class BaileysTransport extends Transport {
         this.banned = false; // 403: WhatsApp banned this number; reconnecting only deepens it
         this.reconnectTimer = null;
         this.reconnectAttempt = 0;
-        this.badSessions = 0; // 500s in a row with no open between (#rescan)
         this.receipts = new Map();
         this.tokenRetried = new Set(); // message ids resent once after a 463; dropped on their second answer
         // The number's address book as WhatsApp syncs it (contacts.upsert / history). Baileys 7 keeps no
@@ -266,12 +270,23 @@ export class BaileysTransport extends Transport {
         } catch (err) {
             throw new TransportConnectionError(`Could not start the WhatsApp connection: ${err.message ?? err}`);
         }
+        // Disconnected, paused or released while the socket was being made (that takes seconds): it must not go live.
+        // It would log in with the credentials in memory and send the held messages behind a page saying
+        // "Not linked" (TR2). disconnect() set `closed`; a new connect() clears it.
+        if (this.closed) {
+            await this.#endSocket(sock).catch(() => {});
+            throw new TransportConnectionError('The connection was closed while it started.', { retryable: false });
+        }
         this.sock = sock;
 
         sock.ev.on('connection.update', (update) => this.#handleConnectionUpdate(sock, update));
         sock.ev.on('messages.upsert', ({ messages, type }) => {
-            if (type !== 'notify') return; // 'append' is history sync
-            for (const msg of messages ?? []) void this.#handleInbound(sock, msg);
+            for (const msg of messages ?? []) {
+                // 'append' is also what WhatsApp queued while this device was offline (Baileys marks offline stanzas
+                // so): a customer's message from a restart or drop, STOP included. Not our own sends, nor old ones.
+                if (type !== 'notify' && (msg?.key?.fromMe || !isRecent(msg))) continue;
+                void this.#handleInbound(sock, msg);
+            }
         });
         // The history WhatsApp syncs on link lists the number's chats: its one-to-one count suggests the
         // answers to the 2 questions (policy/levels.js suggestStart). Batches add up; a group never counts.
@@ -345,11 +360,12 @@ export class BaileysTransport extends Transport {
                     this.#dropSession();
                     finish(reject, new TransportConnectionError(
                         `${RESCAN.get(statusCode(lastDisconnect))}. It has been cleared: connect again and scan the QR code.`, { retryable: false }));
-                } else if (connection === 'close' && statusCode(lastDisconnect) === BAD_SESSION) {
+                } else if (connection === 'close') {
+                    // Any other close (408, 428, 503…) before a QR or "open": answer now, retryable. Waiting for the
+                    // 60 s timeout kept the number "connecting", and #scheduleReconnect does nothing while it is (TR4).
+                    // A close after the QR (Baileys' 515 restart) never gets here: the QR already settled this connect.
                     finish(reject, new TransportConnectionError(`WhatsApp connection closed: ${reasonText(lastDisconnect)}`));
                 }
-                // Any other close: #handleConnectionUpdate already scheduled a
-                // reconnect (Baileys needs one right after a QR scan, code 515).
             };
             // Real timer: the injectable one is for reconnect backoff only.
             const timer = setTimeout(() => finish(reject, new TransportConnectionError(
@@ -365,7 +381,7 @@ export class BaileysTransport extends Transport {
         this.qrExpiresAt = null;
         this.#clearQrTimer();
         this.reconnectAttempt = 0;
-        this.badSessions = 0;
+        badSessions.delete(this.authDir);
         this.account = accountOf(sock);
         const transport = this;
         if (!accountTypeOf(sock) && this.probed?.sock !== sock) this.#probeBusiness(sock);
@@ -414,7 +430,7 @@ export class BaileysTransport extends Transport {
             this.connected = false;
             const code = statusCode(lastDisconnect);
             const detail = reasonText(lastDisconnect);
-            if (code === BAD_SESSION) this.badSessions += 1;
+            if (code === BAD_SESSION) badSessions.set(this.authDir, (badSessions.get(this.authDir) ?? 0) + 1);
             if (code === LOGGED_OUT) {
                 this.#dropSession();
                 this.#stopAutoReconnect();
@@ -462,7 +478,7 @@ export class BaileysTransport extends Transport {
 
     /** A 411 at once; a 500 only on the BAD_SESSIONS_TO_RESCAN-th in a row. */
     #rescan(code) {
-        return code === BAD_SESSION ? this.badSessions >= BAD_SESSIONS_TO_RESCAN : RESCAN.has(code);
+        return code === BAD_SESSION ? (badSessions.get(this.authDir) ?? 0) >= BAD_SESSIONS_TO_RESCAN : RESCAN.has(code);
     }
 
     /** One unexpected drop; past UNSTABLE_RECONNECTS in the last hour, 'unstable' (app.js starts the 8h brake). */
@@ -558,7 +574,7 @@ export class BaileysTransport extends Transport {
             // arrives as 'append', and is in the sent store besides.
             if (this.messageStore?.sentProto?.(msg.key.id)) return;
             const typed = await toInboundMessage(msg, sock);
-            if (typed) this.events.emit('manual_reply', { recipient: typed.sender });
+            if (typed) this.events.emit('manual_reply', { recipient: typed.sender, body: typed.body ?? '' });
             return;
         }
         const inbound = await toInboundMessage(msg, sock);
@@ -605,6 +621,9 @@ export class BaileysTransport extends Transport {
             const detail = String(err?.message ?? err);
             const permanent = err instanceof TransportConnectionError && err.retryable === false;
             this.connected = false;
+            // The close handler already said what it was (banned, logged out, rescan) and stopped: a second state
+            // here relabelled a ban "Connection failed", hiding the ban card, and logged a false logout (TR10).
+            if (permanent && (this.banned || this.closed)) return;
             this.events.emit('state', { state: permanent ? 'auth_failure' : 'reconnect_failed', detail });
             if (permanent) {
                 this.#stopAutoReconnect();
@@ -626,6 +645,7 @@ export class BaileysTransport extends Transport {
      * every later connect fail the same way instead of showing a fresh QR.
      */
     #dropSession() {
+        badSessions.delete(this.authDir); // a new link starts its own count
         this.#forgetContacts();
         try {
             fs.rmSync(this.authDir, { recursive: true, force: true });
@@ -1424,6 +1444,12 @@ const text = (node, tag) => plain(child(node, tag)?.content);
  * WhatsApp Web's own catalog reader: a plain HTTPS GraphQL call with the app token and query ids its bundle ships
  * (no login, no cookie). They are WhatsApp's to change, so each can be overridden without a release.
  */
+/** How old a message WhatsApp delivers from its offline queue may be and still be handled (answered, opted out). */
+const OFFLINE_MAX_MS = 48 * 3600_000;
+const isRecent = (msg) => {
+    const at = Number(msg?.messageTimestamp?.toNumber?.() ?? msg?.messageTimestamp) * 1000;
+    return at > Date.now() - OFFLINE_MAX_MS;
+};
 const CATALOG_URL = process.env.WHATSAPP_CATALOG_URL || 'https://graph.whatsapp.com/graphql/catalog';
 const CATALOG_TOKEN = process.env.WHATSAPP_CATALOG_TOKEN || 'WA|787118555984857|7bb1544a3599aa180ac9a3f7688ba243';
 const CATALOG_DOC_ID = process.env.WHATSAPP_CATALOG_DOC_ID || '30445081048424116';
@@ -1732,7 +1758,7 @@ async function phoneOf(sock, p) {
 
 async function defaultSocketFactory({ authDir, qrTimeoutMs, getMessage, msgRetryCounterCache }) {
     const baileys = await import('@whiskeysockets/baileys');
-    const { makeWASocket, useMultiFileAuthState, makeCacheableSignalKeyStore, Browsers, fetchLatestBaileysVersion } = baileys;
+    const { makeWASocket, makeCacheableSignalKeyStore, Browsers, fetchLatestBaileysVersion } = baileys;
     fs.mkdirSync(authDir, { recursive: true });
     // WHATSAPP_ENCRYPT_AUTH=1 seals every login file (encryptedAuth.js). With the flag off, Baileys' own reader
     // would take a sealed creds.json for a missing one and start a fresh login: refuse instead (keyGate.js
@@ -1743,17 +1769,24 @@ async function defaultSocketFactory({ authDir, qrTimeoutMs, getMessage, msgRetry
         throw new TransportConnectionError('This login is encrypted but WHATSAPP_ENCRYPT_AUTH is off; see docs/OPS.md',
             { retryable: false, code: 'WHATSAPP_AUTH_ENCRYPTED' });
     }
-    const { state, saveCreds } = encrypt ? await useEncryptedAuthState(authDir) : await useMultiFileAuthState(authDir);
+    const { state, saveCreds } = await useEncryptedAuthState(authDir, { seal: encrypt });
     // Baileys' default pino logger prints every protocol event at 'info';
     // keep warnings and errors on the server log, drop the rest.
     const logger = quietLogger();
     // WhatsApp rejects clients on an old protocol version ("Connection Failure"); the
     // bundled one ages out within weeks. Ask for the current one, fall back to the bundled.
+    // Baileys ignores the abort signal and swallows its own errors (it answers isLatest: false with the bundled
+    // version), so the wait is bounded here and a fallback is said in the log: weeks later WhatsApp may refuse it (OPS8).
     let version;
     try {
-        ({ version } = await fetchLatestBaileysVersion({ signal: AbortSignal.timeout(5000) }));
-    } catch {
-        // offline or blocked: use the version Baileys shipped with
+        const latest = await Promise.race([
+            fetchLatestBaileysVersion(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 5000).unref?.()),
+        ]);
+        if (latest?.isLatest === false) quietLogger().warn?.('WhatsApp protocol version: could not fetch the latest, using the bundled one');
+        else version = latest?.version;
+    } catch (err) {
+        quietLogger().warn?.(`WhatsApp protocol version: ${err.message}, using the bundled one`);
     }
     const sock = makeWASocket({
         ...(version ? { version } : {}),

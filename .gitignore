@@ -13,7 +13,6 @@ server/.test_wwebjs/
 .claude/
 .claude-flow/
 .impeccable/
-.playwright-mcp/
 .swarm/
 docs/
 phases/
@@ -21,8 +20,6 @@ phases/
 # Stray tool logs and superseded specs
 .reticle-setup-crash.log
 .trash-phases/
-.claude/
-.impeccable/
 .env
 .aider*
 
@@ -33,3 +30,35 @@ phases/
 .claude-flow/data/
 .claude-flow/logs/
 .claude-flow/sessions/
+
+# Dependencies and build output (rebuilt by npm install / ng build)
+out-tsc/
+coverage/
+
+# Secrets and local settings
+
+# Server runtime data (uploads and WhatsApp sessions live on the machine, not in git)
+
+# Local AI and tooling state
+.mcp.json
+
+# Working notes kept outside the repo
+
+# Python leftovers from the old desktop app
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Kept on purpose: web/public/downloads/wuzie-sender.zip is the extension the dashboard's install card serves.
+
+# scripts/deploy.sh: the commit to roll back to
+.deploy-previous

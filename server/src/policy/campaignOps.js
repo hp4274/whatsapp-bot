@@ -22,12 +22,18 @@ const campaignKey = (id) => `camp-${Number(id)}`;
 import { SUCCESS_STATUSES } from '../protocol.js';
 import { applySendingPolicy } from './levels.js';
 
-/** Real sends by one business since `sinceIso`, across all its numbers. */
-export function tenantSentSince(db, tenantId, sinceIso) {
+/**
+ * Real sends by one business since `sinceIso`, across all its numbers: WhatsApp messages, so a carousel sent as one
+ * image per card counts each of them (`parts`), as the number's own budget does (BIL7).
+ */
+export function tenantSentSince(db, tenantId, sinceIso, { bulkOnly = false } = {}) {
     const marks = SUCCESS_STATUSES.map(() => '?').join(',');
-    const replies = autoRepliesCounted(db) ? '' : " AND message_type != 'auto_reply'";
+    // `bulkOnly`: campaigns, workflow steps and reminders, what "Bulk messages a day/month" caps (BIL10).
+    const replies = bulkOnly ? " AND message_type IN ('campaign', 'workflow', 'reminder')"
+        : autoRepliesCounted(db) ? '' : " AND message_type != 'auto_reply'";
     return db.prepare(
-        `SELECT COUNT(*) AS n FROM messages WHERE tenant_id = ? AND status IN (${marks}) AND COALESCE(sent_at, created_at) >= ?${replies}`,
+        `SELECT COALESCE(SUM(COALESCE(parts, 1)), 0) AS n FROM messages
+         WHERE tenant_id = ? AND status IN (${marks}) AND COALESCE(sent_at, created_at) >= ?${replies}`,
     ).get(tenantId, ...SUCCESS_STATUSES, sinceIso).n;
 }
 
@@ -52,13 +58,15 @@ export function capRemaining(db, tenantId, rules, now = new Date(), zone = null)
     // An ended subscription (billing/store.js limitFor) has no allowance at all, whatever was sent.
     if (rules.expired) return { cap: 0, period: 'monthly', left: 0, expired: true };
     const left = [];
+    // The bulk.* caps count bulk only (rules.bulkOnly); the plan's message quota counts everything sent.
+    const only = { bulkOnly: Boolean(rules.bulkOnly) };
     if (rules.dailyCap) {
         left.push({ cap: rules.dailyCap, period: 'daily',
-            left: rules.dailyCap - tenantSentSince(db, tenantId, dayStart(now, zone).toISOString()) });
+            left: rules.dailyCap - tenantSentSince(db, tenantId, dayStart(now, zone).toISOString(), only) });
     }
     if (rules.monthlyCap || rules.quotaBlocked) {
         left.push({ cap: rules.monthlyCap, period: 'monthly',
-            left: rules.monthlyCap - tenantSentSince(db, tenantId, monthStart(now).toISOString()) });
+            left: rules.monthlyCap - tenantSentSince(db, tenantId, monthStart(now).toISOString(), only) });
     }
     if (!left.length) return null;
     const tightest = left.sort((a, b) => a.left - b.left)[0];
@@ -162,7 +170,7 @@ export function attachCampaignPolicy(state, deps) {
         const r = rules();
         return {
             ...r,
-            capRemaining: () => capRemaining(db.db, db.tenantId, r, new Date(), state.channel?.timezone || null),
+            capRemaining: () => capRemaining(db.db, db.tenantId, { ...r, bulkOnly: true }, new Date(), state.channel?.timezone || null),
             notOptedIn: r.requireOptIn ? () => notOptedIn(db.db, db.tenantId) : null,
         };
     };
@@ -177,8 +185,9 @@ export function attachCampaignPolicy(state, deps) {
     // `fresh`: the worker re-checks each row as it goes out, so a fan-out accepted under a stale count stops at the quota.
     // A refused or dropped message is never sent later, so the text says so (capRefusedText), unlike a held campaign's.
     manager.capBlock = (fresh = false, messageType = null) => {
-        // Uncounted auto replies are not held back by a quota they do not use.
-        if (messageType === 'auto_reply' && !autoRepliesCounted(db.db)) return null;
+        // Uncounted auto replies are not held back by a quota they do not use, but an ended subscription (past its
+        // grace) sends nothing at all, its bot included (BIL4; billing/store.js limitFor, docs/bulk.md).
+        if (messageType === 'auto_reply' && !autoRepliesCounted(db.db)) return expired() ? capRefusedText({ expired: true }) : null;
         const cap = fresh ? quotaLeft() : monthly();
         return cap && cap.left <= 0 ? capRefusedText(cap) : null;
     };
@@ -245,7 +254,10 @@ export function retentionSweep(db, policyStore, { now = new Date(), force = fals
     for (const { tenant_id: tenantId } of tenants) {
         const days = Number(policyStore.get(tenantId, 'campaigns.retentionDays')) || 0;
         if (!days) continue;
-        const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, '+00:00');
+        // Never this month's: the plan quota and the billing meter count these rows live, so deleting them would hand
+        // the business its quota again (BIL5). A campaign finished this month goes once the month is over.
+        const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+        const cutoff = new Date(Math.min(now.getTime() - days * 86_400_000, monthStart)).toISOString().replace(/\.\d{3}Z$/, '+00:00');
         const old = db.db.prepare(
             `SELECT id FROM campaigns WHERE tenant_id = ? AND status IN ('done', 'cancelled')
                AND COALESCE(finished_at, updated_at) < ?`).all(tenantId, cutoff);
@@ -328,6 +340,8 @@ export function createCampaignOpsRouter({ db, runtimes, runtimeFor, tenancy, pol
         }
         res.json({
             killSwitch: policyStore.values('global')['bulk.killSwitch'] === true,
+            // The newest 500 only: the page says so, instead of older campaigns silently missing (ADM7).
+            truncated: rows.length === 500,
             campaigns: rows.map((r) => {
                 const t = tally.get(campaignKey(r.id)) ?? { total: 0, failed: 0, sent: 0 };
                 const done = Number(t.sent) + Number(t.failed);

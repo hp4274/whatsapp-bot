@@ -78,7 +78,7 @@ const WRITES = [
     [/^DELETE \/tenants\/\d+\/?$/, [['tenants', 'delete']]],
     // Everything else on one business: its plan, payments, limits, details, sign-ins, services, activation.
     [/^\w+ \/tenants\/\d+(\/|$)/, [['tenants', 'edit']]],
-    [/^PUT \/policy\/tenant(:|%3a)\d+$/i, [['tenants', 'edit']]],
+    [/^PUT \/policy\/tenant(:|%3a)\d+\/?$/i, [['tenants', 'edit']]],
     [/^PUT \/policy\//, [['services', 'rules']]],
     [/^\w+ \/leads\/\d+(\/|$)/, [['leads', 'answer']]],
     [/^PUT \/billing\/plans\//, [['plans', 'edit']]],
@@ -87,6 +87,10 @@ const WRITES = [
     [/^POST \/referrals\/\d+\/payout$/, [['referrals', 'pay']]],
     [/^\w+ \/referrals\/\d+(\/|$)/, [['referrals', 'edit']]],
     [/^POST \/wuzie\/(test|broadcast|email\/send|email\/preview)$/, [['wuzie', 'send']]],
+    // The number's own API (/wuzie/api, the Connection page's): what sends from Wuzie's number is "Send", as above (SEC4).
+    [/^POST \/wuzie\/api\/(messages|bulk|campaign\/(start|resume)|campaigns\/\d+\/(start|resume|retry|split|move|extension\/start))\/?$/i, [['wuzie', 'send']]],
+    // A broadcast's picture: whoever may send one may attach it.
+    [/^POST \/wuzie\/api\/media\/upload\/?$/i, [['wuzie', 'edit'], ['wuzie', 'send']]],
     [/^\w+ \/wuzie\//, [['wuzie', 'edit']]],
     [/^DELETE \/number-collections\/\d+$/, [['number_collections', 'delete']]],
     [/^\w+ \/numbers\//, [['channels', 'edit'], ['services', 'numbers']]],

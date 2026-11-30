@@ -135,7 +135,7 @@ describe('sending', () => {
         assert.ok(await waitFor(async () => (await api('GET', '/api/campaign/stats')).body.stats.processed >= 1));
     });
 
-    it('accepts an mp4 video upload and caps images at 16 MB', async () => {
+    it('accepts an mp4 video upload and stops a file over 10 MB before holding it', async () => {
         const mp4 = Buffer.concat([Buffer.from('00000020667479706d703432', 'hex'), Buffer.alloc(64)]);
         const form = new FormData();
         form.set('file', new Blob([mp4], { type: 'video/mp4' }), 'clip.mp4');
@@ -143,12 +143,13 @@ describe('sending', () => {
         assert.equal(res.status, 201);
         assert.equal((await res.json()).mimetype, 'video/mp4');
 
-        const big = Buffer.alloc(17 * 1024 * 1024);
+        const big = Buffer.alloc(11 * 1024 * 1024);
         Buffer.from('89504e470d0a1a0a', 'hex').copy(big);
         const bigForm = new FormData();
         bigForm.set('file', new Blob([big], { type: 'image/png' }), 'big.png');
         const bigRes = await fetch(`${base}/api/media/upload`, { method: 'POST', body: bigForm });
         assert.equal(bigRes.status, 413);
+        assert.match((await bigRes.json()).errors[0], /up to 10 MB/);
     });
 
     it('runs a campaign and skips a number it already messaged', async () => {

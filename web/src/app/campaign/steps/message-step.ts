@@ -81,7 +81,7 @@ export class MessageStep {
   protected readonly advancedOpen = this.draft.trackLinks();
   protected readonly rulesOpen = this.draft.replyRules().length > 0;
 
-  protected readonly uploading = signal(false);
+  protected readonly uploading = this.draft.uploading;
   protected readonly error = signal('');
   /** First-upload time of the attachment when identical bytes were already stored; else null. */
   protected readonly duplicateOf = signal<string | null>(null);
@@ -182,6 +182,8 @@ export class MessageStep {
 
   /** Sends the message as the previewed contact would get it, to the typed number. */
   protected sendTest(): void {
+    // Enter in the phone box reaches here too, past the button's disabled state: one test at a time (WEB13).
+    if (this.testing()) return;
     const phone = this.testPhone().trim();
     if (!phone) return;
     try {
@@ -343,7 +345,7 @@ export class MessageStep {
       return;
     }
     const video = file.type.startsWith('video/');
-    const maxMb = video ? 64 : 16; // WhatsApp's caps; the server enforces the same
+    const maxMb = 10; // the platform's cap (server templates/policy.js MAX_UPLOAD_MB): a bigger file is refused up front
     if (file.size > maxMb * 1024 * 1024) {
       this.error.set(`That file is over ${maxMb} MB.`);
       return;

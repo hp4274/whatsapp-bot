@@ -137,12 +137,31 @@ const TOKEN_KEY = 'wsender.token';
 const TENANT_KEY = 'wsender.tenant';
 const CHANNEL_KEY = 'wsender.channel';
 
+/**
+ * The Chrome extension's "More features" opens /home#token=…, so the user lands signed in. The hash never reaches
+ * the server or its logs; it is taken out of the address bar at once so it is not kept in history or shared.
+ */
+function takeHandoffToken(): string | null {
+  const token = new URLSearchParams(location.hash.slice(1)).get('token');
+  if (!token) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  // A link anyone can send carries it too: inside the extension's own frame it is the extension's sign-in; in a tab it
+  // never replaces a session already here, or one click would swap the user into someone else's business (SEC8).
+  const stored = localStorage.getItem(TOKEN_KEY);
+  if (window === window.top && stored && stored !== token) return null;
+  localStorage.setItem(TOKEN_KEY, token);
+  // Another account's picks would not belong to this session.
+  localStorage.removeItem(TENANT_KEY);
+  localStorage.removeItem(CHANNEL_KEY);
+  return token;
+}
+
 /** Session state as signals: token, user, tenant and the number requests act on. */
 @Injectable({ providedIn: 'root' })
 export class Auth {
   private readonly http = inject(HttpClient);
 
-  readonly token = signal<string | null>(localStorage.getItem(TOKEN_KEY));
+  readonly token = signal<string | null>(takeHandoffToken() ?? localStorage.getItem(TOKEN_KEY));
   readonly user = signal<User | null>(null);
   readonly tenant = signal<Tenant | null>(null);
   /** Super admins only: the tenant they are currently acting as. */

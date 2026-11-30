@@ -162,6 +162,20 @@ describe('status, priority and SLA', () => {
         assert.ok(!ids.includes(ignored.id));
         assert.deepEqual(fresh.list({ overdue: true }).map((t) => t.id), ids);
     });
+
+    it('an answered ticket is not late, and a reopened one gets a new clock (IN8)', () => {
+        const fresh = new TicketStore(db.forTenant(2), { now });
+        const answered = fresh.create({ subject: 'answered in time', priority: 'urgent' });
+        fresh.recordFirstResponse(answered.id);
+        tick(4);
+        assert.ok(!fresh.overdue().map((t) => t.id).includes(answered.id), 'its first response met the SLA');
+        fresh.update(answered.id, { status: 'RESOLVED' });
+        const reopened = fresh.update(answered.id, { status: 'OPEN' });
+        assert.equal(reopened.firstResponseAt, null);
+        assert.equal(reopened.resolvedAt, null);
+        assert.ok(Date.parse(reopened.slaDueAt) > Date.parse(now()), 'due from now, not from when it was first opened');
+        assert.ok(!fresh.overdue().map((t) => t.id).includes(answered.id));
+    });
 });
 
 describe('satisfaction', () => {

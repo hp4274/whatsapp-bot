@@ -8,6 +8,9 @@
  * thing is one origin and one process.
  */
 
+// First: .env must be in process.env before config.js and the rest read their settings at import (env.js).
+import './env.js';
+
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,22 +30,6 @@ import { startupKeyGate } from './security/keyGate.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-// Automatically load .env file if present
-const envPaths = [
-    path.join(process.cwd(), '.env'),
-    path.join(HERE, '..', '..', '.env'),
-    path.join(HERE, '..', '.env'),
-];
-for (const envPath of envPaths) {
-    if (fs.existsSync(envPath)) {
-        try {
-            process.loadEnvFile(envPath);
-            break;
-        } catch {
-            // ignore
-        }
-    }
-}
 
 import { Tenancy, hashPassword, verifyPassword } from './tenancy.js';
 import { trackIndexHashes } from './security/headers.js';
@@ -149,16 +136,20 @@ async function shutdown(signal, code = 0) {
     console.log(`[whatsapp-sender] ${signal}, shutting down`);
     // A crash gets 3s to flush session files and close the db, then exits whatever is still pending.
     setTimeout(() => process.exit(code), code ? 3000 : 5000).unref();
+    // No new requests first: one arriving after db.close() was a "database is not open" error (OPS10). Live streams
+    // (SSE) never end on their own, so they are cut instead of waited for.
+    server.close();
+    server.closeAllConnections?.();
     try {
         await closeApp(app);
     } catch (err) {
         console.error('[whatsapp-sender] shutdown error:', err.message);
     }
+    if (!code) restarts.stopped();
     try {
         db.close();
     } catch { /* already closed */ }
-    if (!code) restarts.stopped();
-    server.close(() => process.exit(code));
+    process.exit(code);
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));

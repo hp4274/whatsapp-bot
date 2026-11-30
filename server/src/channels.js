@@ -144,6 +144,8 @@ export class Channels {
 
     /** Patch a channel. `settings` merges; everything else replaces. */
     update(id, patch = {}) {
+        // Not a list (a string, an object): refused, not read as "every capability on" (OPS15).
+        if (patch?.capabilities !== undefined && !Array.isArray(patch.capabilities)) throw new ChannelError('capabilities must be a list');
         const channel = this.get(id);
         if (!channel) throw new ChannelError('channel not found', 404);
 
@@ -190,6 +192,8 @@ export class Channels {
     setDefault(id) {
         const channel = this.get(id);
         if (!channel) throw new ChannelError('channel not found', 404);
+        // A disabled number cannot be the main one: everything addressed to "the main number" would go nowhere (OPS15).
+        if (channel.status !== 'active') throw new ChannelError('Turn this number on before making it the main one.', 409);
         this.db.prepare('UPDATE whatsapp_channels SET is_default = 0 WHERE tenant_id = ?').run(this.tenantId);
         this.db.prepare('UPDATE whatsapp_channels SET is_default = 1, updated_at = ? WHERE id = ? AND tenant_id = ?')
             .run(utcNow(), channel.id, this.tenantId);

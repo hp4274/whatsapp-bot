@@ -23,7 +23,9 @@ import { getSettings, saveSettings } from '../school/settings.js';
 
 const DAY = 86_400_000;
 const at = (days, hours = 0) => new Date(Date.now() + days * DAY + hours * 3_600_000).toISOString();
-const phone = (block, n) => `+9198${block}${String(n).padStart(5, '0')}`;
+// +91 00…: no Indian mobile starts with 0, so no real person ever gets a demo campaign sent to the seeded contacts
+// of a live business (ADM2). +91 98… numbers were real-looking and opted in.
+const phone = (block, n) => `+9100${block}${String(n).padStart(5, '0')}`;
 
 // ----------------------------------------------------------------- data --
 

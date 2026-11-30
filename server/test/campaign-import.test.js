@@ -17,6 +17,7 @@ import {
     guessMapping,
     missingFor,
     parseSheet,
+    fieldsOf,
     renderMessage,
     uniqueColumns,
     withFallbacks,
@@ -158,6 +159,13 @@ describe('fallbacks', () => {
     it('still resolves spintax and inline fallbacks', () => {
         assert.match(renderMessage('{Hi|Hello} there', contact), /^(Hi|Hello) there$/);
         assert.equal(renderMessage('Dear {name|Friend}', contact), 'Dear Friend');
+    });
+
+    it('a field someone in the audience has takes its fallback for the rest, never a random word (SND8)', () => {
+        const people = [{ name: 'A', phone: '1', extra: { city: 'Pune' } }, contact];
+        const fields = fieldsOf(people);
+        for (let i = 0; i < 20; i += 1) assert.equal(renderMessage('your {city|nearest} store', contact, {}, fields), 'your nearest store');
+        assert.equal(renderMessage('your {city|nearest} store', people[0], {}, fields), 'your Pune store');
     });
 
     it('withFallbacks only fills empty values', () => {

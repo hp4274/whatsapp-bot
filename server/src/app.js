@@ -38,6 +38,7 @@ import {
     publicConfig,
     saveConfig,
     validateConfig,
+    withCountryCode,
     ADMIN_CHANNEL_KEYS,
     POLICY_KEYS,
     POLICY_SPEC,
@@ -111,7 +112,7 @@ import { AdminRoleError, AdminRoles, SECTION_ACTIONS, isRead, staffMayOpen } fro
 import { AUTOMATIC_EMAILS, accountEmail, customEmail, withInlineLogo, leadAlertEmail, leadReceivedEmail, staffWelcomeEmail, welcomeEmail } from './mail/emails.js';
 import { noMailer } from './mail/mailer.js';
 import { POLICY_FIELDS, PolicyError, PolicyStore, allowedAt, fillTables } from './policy/index.js';
-import { attachCampaignPolicy, bulkKillReason, createCampaignOpsRouter, retentionSweep } from './policy/campaignOps.js';
+import { attachCampaignPolicy, bulkKillReason, capRefusedText, createCampaignOpsRouter, retentionSweep } from './policy/campaignOps.js';
 import { bindContext, logger, requestContext } from './observability/logger.js';
 import { createAdminFeed } from './observability/adminFeed.js';
 import { createOpsAlerts } from './observability/alerts.js';
@@ -148,6 +149,7 @@ import { PACING_PRESETS, bulkWindowOpen, sendingHours, speedRow } from './campai
 import { rhythmSpans } from './campaign/rhythm.js';
 import { PROBLEM_ACTIONS, auditCsv, createAdminOps } from './adminOps.js';
 import { lastBackup, runBackupIfDue } from './backup.js';
+import { diskFree, pruneOldRows } from './housekeeping.js';
 import { encryptionStatus } from './security/keyGate.js';
 import { capMessage, createChannelOps, newNumberSafety, numberCap, overCap, providerBlocked, quotaLeft } from './policy/channelOps.js';
 import { TransportError } from './transports/base.js';
@@ -158,17 +160,14 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 12 * 1024 * 1024 },
 });
-// WhatsApp's own caps: 64 MB for video, 16 MB for images and documents.
-// Multer stops at the larger one; the route applies the per-type cap.
-const MAX_VIDEO_BYTES = 64 * 1024 * 1024;
-const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 /** Opt-outs per 100 sent in a week that count as a danger sign (the health panel's line). */
 const OPT_OUT_WARN_PERCENT = 2;
 /** How long a number may be offline before its campaigns read paused: a short drop reconnects by itself. */
 const OFFLINE_GRACE_MS = 30_000;
 const mediaUpload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_VIDEO_BYTES },
+    // The platform's own cap (below WhatsApp's 16/64 MB): multer stops there, before a bigger file is held in memory.
+    limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024 },
 });
 
 /** Media: the bytes must be the type the browser claimed (jpeg/png/pdf/doc/docx/mp4/3gp). */
@@ -371,6 +370,7 @@ function tenantAccessError(tenant, req) {
  * the channel row.  Nothing here knows about other channels.
  */
 function createChannelRuntime({ db, channel, config, save, linked = () => channel, sessionDir, deps }) {
+    config = withCountryCode(config);
     const app = express.Router();
     deps = { ...deps, sessionDir, messageStore: db }; // messageStore: Baileys answers retry requests from sent_protos
 
@@ -401,7 +401,7 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
     // Live UI: after any successful write, tell every open browser on this number
     // what changed, so pages reload that data without anyone pressing refresh.
     app.use((req, res, next) => {
-        if (req.method === 'GET' || req.method === 'HEAD') return next();
+        if (req.method === 'GET' || req.method === 'HEAD' || DRY_RUN.test(req.path)) return next();
         res.on('finish', () => {
             if (res.statusCode >= 400) return;
             const topic = req.path.split('/').filter(Boolean)[0] ?? '';
@@ -441,6 +441,9 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
     const manager = new CampaignManager(db, new NullTransport(), config);
     // Wuzie's own number: its account messages skip the bulk warm-up and go within seconds (manager PLATFORM_LANE).
     manager.platformLane = db.tenantId != null && deps.tenancy?.systemTenant()?.id === db.tenantId;
+    // Replies, OTPs and reminders that were waiting when the server stopped (or this number was released) go back in
+    // line; they go out once the number connects (TR1).
+    manager.restoreLoose();
     // Ops alerts (observability/alerts.js), tagged with this number. Never throws into the caller.
     const opsAlert = (alert) => {
         void Promise.resolve(deps.opsAlert?.({
@@ -588,7 +591,7 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
         // falls back to the stored value. The save merges, so the stored anti-ban values stay as they were.
         state.save(Object.fromEntries(Object.entries(merged)
             .filter(([key]) => !POLICY_KEYS.includes(key) && !ADMIN_CHANNEL_KEYS.includes(key))));
-        state.config = merged;
+        state.config = withCountryCode(merged);
         manager.applyConfig(state.config);
         contacts.defaultCountryCode = state.config.defaultCountryCode;
         return res.json({ config: publicConfig(state.config) });
@@ -783,9 +786,12 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
         transport.events?.on('inbound', (message) => {
             void handleInbound(state, message);
         });
-        // A person answered from the phone: the bot steps back from that chat for a while.
-        transport.events?.on('manual_reply', ({ recipient } = {}) => {
+        // A person answered from the phone: the bot steps back from that chat for a while. Not for the Wuzie Sender
+        // extension's campaign messages: it sends from WhatsApp Web on this same number, so they arrive here as typed
+        // elsewhere too, and pausing for them left every person it sent to without auto replies.
+        transport.events?.on('manual_reply', ({ recipient, body } = {}) => {
             try {
+                if (state.campaigns?.sentFromExtension?.(recipient, undefined, body)) return;
                 state.autoReply?.humanReplied?.(recipient);
             } catch (err) {
                 console.error('[auto-replies] could not pause the bot for a manual reply:', err.message);
@@ -926,8 +932,33 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
         holdForLink(HOLD.unlinked);
         manager.setTransport(new NullTransport());
         autoReply.setTransport(new NullTransport());
-        broadcast(state, { type: 'connection', connected: false, qr: null });
+        // The owner did this: no "number stopped sending" notice or offline alert 30 s later (TR11).
+        state.downReported = true;
+        // The whole state, so another open tab drops a stale "Banned" or "QR expired" (TR12).
+        broadcast(state, { type: 'connection', ...connectionState(state) });
         res.json(connectionState(state));
+    };
+    /**
+     * Over the business's number limit now (a downgrade, a lowered limit, a temporary raise that ran out): this number
+     * stops sending and its campaigns wait with the reason; its login stays, so raising the limit brings it back.
+     * Before, only a fresh connect checked the limit, so extra numbers sent on until the next restart (BIL6).
+     */
+    state.releaseOverCap = async () => {
+        if (!state.transport?.isConnected?.()) return false;
+        const over = overCap(db, state.channel, limits(), deps.platformPolicy?.() ?? {});
+        if (!over) return false;
+        holdForLink(over);
+        try {
+            await state.transport.disconnect();
+        } catch {
+            // already gone
+        }
+        state.transport = null;
+        manager.setTransport(new NullTransport());
+        autoReply.setTransport(new NullTransport());
+        state.downReported = true;
+        broadcast(state, { type: 'connection', ...connectionState(state) });
+        return true;
     };
     app.post('/connection/disconnect', logout);
     app.post('/connection/logout', logout);
@@ -1224,6 +1255,22 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
         }
     });
 
+    // ---------------------------------------------------- Chrome extension --
+    // The extension (extension/) sends a dashboard campaign through the user's own WhatsApp Web tab and reports each
+    // row to /campaigns/:id/extension/report; this tells its panel how much of the business's cap is left.
+    const extensionQuota = () => {
+        const kill = state.manager.killSwitch?.();
+        if (kill) return { left: 0, reason: kill };
+        const cap = state.manager.bulkPolicy?.()?.capRemaining?.() ?? null;
+        const quota = state.manager.capBlock?.(true, 'campaign');
+        if (quota) return { left: 0, reason: quota };
+        if (!cap) return { left: null, reason: null };
+        const left = cap.expired ? 0 : cap.left;
+        return { left, reason: left <= 0 ? capRefusedText(cap) : `${left} messages left of your ${cap.period} cap of ${cap.cap}.` };
+    };
+
+    app.get('/campaign/extension/quota', (req, res) => res.json(extensionQuota()));
+
     // ------------------------------------------------------- contact book --
     const contactFail = (res, err) => {
         if (err instanceof ContactError) return res.status(err.status).json({ errors: [err.message] });
@@ -1267,12 +1314,15 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
 
     // Static paths below must stay above `/contacts/:id`, or ':id' swallows them.
     /** CSV of the given ids, or of everything matching the filter. */
-    app.get('/contacts/export', (req, res) => {
+    // GET with `?ids=` for a few; POST { ids } for many, which no longer fit in an address (FEAT13).
+    app.post('/contacts/export', (req, res) => exportContacts(req, res, Array.isArray(req.body?.ids) ? req.body.ids.join(',') : ''));
+    app.get('/contacts/export', (req, res) => exportContacts(req, res, req.query.ids));
+    const exportContacts = (req, res, rawIds) => {
         if (contactRuleOff(res, 'contacts.allowExport')) return undefined;
-        const ids = String(req.query.ids ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+        const ids = String(rawIds ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
         // `ids` present means "exactly these", even when none of them parse.
         let list = [];
-        if (req.query.ids !== undefined) {
+        if (rawIds !== undefined) {
             list = ids.slice(0, MAX_BULK).map((id) => contacts.get(id)).filter(Boolean);
         } else {
             // `find` hands back at most 5000 rows a call: page through, so a big book is not silently cut short.
@@ -1288,7 +1338,7 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
         res.set('content-disposition', `attachment; filename="contacts-${stamp}.csv"`);
         res.set('cache-control', 'no-store');
         return res.send(contactsToCsv(list));
-    });
+    };
 
     // ------------------------------------------------- WhatsApp groups --
     // The members of the groups and communities the linked QR number is in.
@@ -1419,8 +1469,17 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
             }
             let list = ids;
             if (list === undefined && filter && typeof filter === 'object' && !Array.isArray(filter)) {
-                list = contacts.idsFor(filter);
-                if (!list.length && BULK_ACTIONS.includes(action)) return res.json({ action, affected: 0, missing: [] });
+                // Every match, read before anything changes (an opt-out or delete takes rows out of the filter), then
+                // done MAX_BULK at a time: "Opt out all 25,000" opts out 25,000, not the first 10,000 (FEAT4).
+                const all = contacts.idsFor(filter, -1);
+                if (!all.length && BULK_ACTIONS.includes(action)) return res.json({ action, affected: 0, missing: [] });
+                const total = { action, affected: 0, missing: [] };
+                for (let at = 0; at < all.length; at += MAX_BULK) {
+                    const part = contacts.bulk(all.slice(at, at + MAX_BULK), action, { tags, reason, userId: req.user?.id });
+                    total.affected += part.affected;
+                    total.missing.push(...part.missing);
+                }
+                return res.json(total);
             }
             if (!Array.isArray(list)) return res.status(400).json({ errors: ['ids must be a list of contact ids'] });
             return res.json(contacts.bulk(list, action, { tags, reason, userId: req.user?.id }));
@@ -1890,9 +1949,6 @@ function createChannelRuntime({ db, channel, config, save, linked = () => channe
         }
         if (!ALLOWED_MEDIA_TYPES.has(req.file.mimetype)) {
             return res.status(400).json({ errors: [`unsupported media type: ${req.file.mimetype}`] });
-        }
-        if (!req.file.mimetype.startsWith('video/') && req.file.size > MAX_MEDIA_BYTES) {
-            return res.status(413).json({ errors: ['Images and documents can be up to 16 MB (videos up to 64 MB).'] });
         }
         // After validation, so a rejected file is never stored. The same bytes
         // again hand back the earlier upload instead of writing another copy.
@@ -2622,8 +2678,14 @@ function channelHealth(channel, runtime) {
 }
 
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+/** Confirmations Wuzie's number sends for the public request form, in any hour (SEC2). */
+const LEAD_SENDS_PER_HOUR = 30;
 const LOGIN_MAX_FAILS = 5;
+/** How many numbers the watchdog connects at the same time after a restart (reconnectAll). */
+const RECONNECT_AT_ONCE = 8;
 const LOGIN_MAX_IP_FAILS = 20;
+/** Failures on one account from every address together before it is held too (a spread-out guess). */
+const LOGIN_MAX_ACCOUNT_FAILS = 50;
 // Agents may send and triage, but not change how the account behaves.
 // '/media/upload': attaching a file to an inbox reply is agent work.
 const AGENT_WRITES = new Set(['/messages', '/inbox/mark-read', '/media/upload']);
@@ -2633,6 +2695,12 @@ const AGENT_WRITES = new Set(['/messages', '/inbox/mark-read', '/media/upload'])
  */
 // `/school` checks each staff title's areas itself (class teachers mark attendance).
 const AGENT_WRITE_PREFIXES = ['/conversations', '/tickets', '/school'];
+/**
+ * POSTs that only work something out and change nothing (a spam score, a reply's dry run, an FAQ match): reads for the
+ * live updates, the audit log and the agent guard. As writes they reloaded every open page at each typing pause,
+ * filled the audit log and were refused for agents (FEAT11).
+ */
+const DRY_RUN = /^\/(templates\/spam-score|templates\/[^/]+\/preview|auto-replies\/(test|preview)|faq\/match|contacts\/export)\/?$/;
 
 /** An http(s) origin (and optional path) without its trailing slash, or null. */
 function cleanBaseUrl(value) {
@@ -2669,6 +2737,19 @@ export function createApp({
     // address unless this names it: a hop count, "true", or proxy addresses as Express takes them.
     const trustProxy = process.env.TRUST_PROXY;
     if (trustProxy) app.set('trust proxy', trustProxy === 'true' ? true : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+    else {
+        // A proxy in front with TRUST_PROXY unset: every visitor is the proxy's one address, so 20 wrong passwords
+        // from anyone lock everybody out for 10 minutes. Said once in the log, where an operator looks (SEC15).
+        let warned = false;
+        app.use((req, res, next) => {
+            if (!warned && req.headers['x-forwarded-for']) {
+                warned = true;
+                console.warn('[security] requests come through a proxy (X-Forwarded-For) but TRUST_PROXY is not set: every '
+                    + 'per-address limit sees one address. Set TRUST_PROXY=1 behind one proxy (docs/OPS.md).');
+            }
+            next();
+        });
+    }
     publicBaseUrl = cleanBaseUrl(publicBaseUrl);
     if (publicBaseUrl && isIpBase(publicBaseUrl)) {
         console.warn(`[links] PUBLIC_BASE_URL ${publicBaseUrl} is an IP address, so links show it. Set it to the site's domain.`);
@@ -2706,9 +2787,16 @@ export function createApp({
         const value = tenant?.limits?.[key];
         return key === 'messagesPerMonth' && value === undefined ? 'plan' : (value ?? null);
     };
+    /**
+     * A day approved for a business replaces its plan's day (limits.ownDailyLimit): a number's day is the lower of the
+     * two otherwise, so a raise above the plan did nothing (BIL2). Its revert (`previous`, `{ value, own }`) puts both back.
+     */
     const setLimitValue = (tenantId, key, value) => {
-        if (key === 'dailyLimit') tenancy.setSafety(tenantId, { dailyLimit: value || null });
-        else tenancy.setLimits(tenantId, { [key]: value });
+        if (key === 'dailyLimit') {
+            const { value: day, own } = value && typeof value === 'object' ? value : { value, own: true };
+            tenancy.setSafety(tenantId, { dailyLimit: day || null });
+            tenancy.setLimits(tenantId, { ownDailyLimit: Boolean(own && day) });
+        } else tenancy.setLimits(tenantId, { [key]: value });
         runtimes.get(Number(tenantId))?.applyPolicy();
     };
     /** An approved increase whose time is up goes back, unless an admin set the limit to something else since. */
@@ -2773,7 +2861,7 @@ export function createApp({
             amount: charged ? inr(charged, subscription.plan.currency) : '',
             amount_text: charged ? ` (${inr(charged, subscription.plan.currency)})` : '',
             billing: CYCLE_WORD[subscription.billingCycle ?? subscription.plan.interval] ?? '',
-            date: day(subscription.validUntil ?? subscription.currentPeriodEnd),
+            date: day(subscription.validUntil ?? subscription.renewsAt ?? subscription.currentPeriodEnd), // its own renewal, not the UTC month end (BIL12)
         }, `plan:${tenantId}:${subscription.startsAt}`);
     /**
      * "Ends in 3 days" and "ended" for every active business with an end date. Run hourly; the key
@@ -3009,7 +3097,16 @@ export function createApp({
     // --------------------------------------------------------- public --
     // `startedAt` (ms): when this process started. scripts/deploy.sh checks it is newer than the deploy, so an old
     // process still holding the port (not restarted, or a stray copy) cannot pass for the new code.
-    app.get('/api/health', (req, res) => res.json({ ok: true, status: 'ready', startedAt: Math.round(Date.now() - process.uptime() * 1000) }));
+    // For an outside uptime check (docs/OPS.md): it reads the database, so a server that answers but cannot work is down.
+    app.get('/api/health', (req, res) => {
+        const startedAt = Math.round(Date.now() - process.uptime() * 1000);
+        try {
+            db.db.prepare('SELECT 1').get();
+        } catch (err) {
+            return res.status(503).json({ ok: false, status: 'database', error: err.message, startedAt });
+        }
+        return res.json({ ok: true, status: 'ready', startedAt });
+    });
 
     /**
      * A tracked campaign link (links/store.js): count the tap, then send the
@@ -3032,6 +3129,7 @@ export function createApp({
      * "Request access" from the landing page and the sign-in dialog. Public, so throttled hard per address,
      * and a filled `website` field (a box people never see) is a bot: it gets the same 201 and nothing is kept.
      */
+    const leadSends = [];
     const leadLimit = rateLimit({ ratePerSecond: 1 / 60, burst: 5, keyFor: (req) => `lead:${req.ip}` });
     app.post('/api/leads', leadLimit, (req, res) => {
         try {
@@ -3040,12 +3138,21 @@ export function createApp({
             const lead = leads.create({ ...body, ip: req.ip ?? '', referralCode: referrals.byCode(body.ref)?.code ?? '' });
             adminFeed.publish('leads', null);
             // "We got your request" from Wuzie's own number; a resubmitted request is a new message.
-            notifier.event('lead_received', {
-                to: lead.phone, vars: { name: lead.name, business: lead.business }, key: `lead:${lead.id}:${lead.updatedAt}`,
-            });
-            // Not awaited: the visitor's answer never waits on a mail server. The alert's link uses only the
-            // configured address, never this request's Origin, which a stranger could set to anything.
-            void sendLogged({ to: lead.email, ...leadReceivedEmail(lead) }, lead.business);
+            // The form is public: the WhatsApp from Wuzie's number carries no link a stranger typed (dots, slashes and
+            // colons go), goes once a day per phone, and at most LEAD_SENDS_PER_HOUR in all.
+            const plain = (value) => String(value ?? '').replace(/[^\p{L}\p{N} &'’-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+            const hour = Date.now() - 3600_000;
+            while (leadSends.length && leadSends[0] < hour) leadSends.shift();
+            if (leadSends.length < LEAD_SENDS_PER_HOUR) {
+                leadSends.push(Date.now());
+                notifier.event('lead_received', {
+                    to: lead.phone, vars: { name: plain(lead.name), business: plain(lead.business) },
+                    key: `lead:${String(lead.phone).replace(/\D/g, '')}:${new Date().toISOString().slice(0, 10)}`,
+                });
+                // Not awaited: the visitor's answer never waits on a mail server.
+                void sendLogged({ to: lead.email, ...leadReceivedEmail({ ...lead, name: plain(lead.name), business: plain(lead.business) }) }, lead.business);
+            }
+            // The alert's link uses only the configured address, never this request's Origin, which a stranger could set.
             if (mailer.notifyTo) {
                 void sendLogged({
                     to: mailer.notifyTo,
@@ -3062,30 +3169,33 @@ export function createApp({
 
     app.post('/api/auth/login', async (req, res) => {
         const { email = '', password = '' } = req.body ?? {};
-        const key = String(email).trim().toLowerCase();
-        // Two throttles: per account (stops guessing one password) and per
-        // address (stops one client spraying many accounts).
+        const account = String(email).trim().toLowerCase();
+        // Three throttles: this account from this address (stops guessing one password), the account from anywhere
+        // at a much higher count (a guess spread over many addresses), and the address (spraying many accounts).
+        // The first is keyed by address too, so a stranger cannot keep the real owner locked out (SEC6).
+        const key = `${account}|${req.ip}`;
+        const accountKey = `account:${account}`;
         const ipKey = `ip:${req.ip}`;
         const now = Date.now();
         const locked = (k, max) => (logins.get(k)?.until > now && logins.get(k).fails >= max);
-        if (locked(key, LOGIN_MAX_FAILS) || locked(ipKey, LOGIN_MAX_IP_FAILS)) {
+        if (locked(key, LOGIN_MAX_FAILS) || locked(accountKey, LOGIN_MAX_ACCOUNT_FAILS) || locked(ipKey, LOGIN_MAX_IP_FAILS)) {
             return res.status(429).json({ errors: ['Too many failed attempts. Try again in a few minutes.'] });
         }
         const user = await tenancy.authenticate(email, password);
         const tenant = user?.tenantId == null ? null : tenancy.getTenant(user.tenantId);
         if (!user) {
             if (logins.size > 10000) for (const [k, v] of logins) if (v.until <= now) logins.delete(k);
-            for (const k of [key, ipKey]) {
+            for (const k of [key, accountKey, ipKey]) {
                 const entry = logins.get(k);
                 const open = entry?.until > now;
                 // The window starts at the first failure and is not pushed on by later ones, so a lock always ends.
                 logins.set(k, { fails: (open ? entry.fails : 0) + 1, until: open ? entry.until : now + LOGIN_WINDOW_MS });
             }
-            tenancy.audit({ action: 'auth.login_failed', detail: { email: key.slice(0, 120), ip: req.ip } });
+            tenancy.audit({ action: 'auth.login_failed', detail: { email: account.slice(0, 120), ip: req.ip } });
             // An email with no account gets the "request access" dialog instead of a retry. This tells a visitor
             // whether an email has an account (asked for by the product); the per-address lockout above caps
             // how fast anyone can probe.
-            const known = Boolean(db.db.prepare('SELECT 1 FROM users WHERE email = ?').get(key));
+            const known = Boolean(db.db.prepare('SELECT 1 FROM users WHERE email = ?').get(account));
             return res.status(401).json(known
                 ? { errors: ['Wrong email or password.'] }
                 : { errors: ['There is no account with this email.'], signup: true });
@@ -3239,9 +3349,13 @@ export function createApp({
                 return res.status(403).json({ errors: [need === 'view' ? 'Your role does not open businesses.' : 'Your role cannot change businesses.'] });
             }
             id = Number(req.get('x-tenant-id') || req.query.tenant);
-            if (!Number.isInteger(id) || !tenancy.getTenant(id)) {
-                return res.status(400).json({ errors: ['Choose a tenant (X-Tenant-Id).'] });
+            const tenant = Number.isInteger(id) ? tenancy.getTenant(id) : null;
+            if (!tenant) return res.status(400).json({ errors: ['Choose a tenant (X-Tenant-Id).'] });
+            // Wuzie's own number is reached through /api/admin/wuzie, whose rights split Change from Send (SEC4).
+            if (tenant.status === 'system' && req.user.access) {
+                return res.status(403).json({ errors: ["Wuzie's own number is managed on the Wuzie page."] });
             }
+            if (tenant.status === 'archived' && !isRead(req.method)) return res.status(404).json({ errors: ['tenant not found'] });
         }
         req.tenantId = id;
         bindContext({ tenantId: id });
@@ -3350,8 +3464,12 @@ export function createApp({
         res.json({ usage });
     });
 
+    // Open to every staff role, for the names beside payments, referrals and services; the whole record (tax ids,
+    // address, balance, numbers) only for a role that opens Tenants (SEC10).
     admin.get('/tenants', (req, res) => res.json({
-        tenants: tenancy.listTenants().map(tenantOverview),
+        tenants: !req.user.access || req.user.access.tenants?.includes('view')
+            ? tenancy.listTenants().map(tenantOverview)
+            : tenancy.listTenants().map(({ id, name, slug, status, services }) => ({ id, name, slug, status, services })),
         services: openServices(),
     }));
 
@@ -3450,10 +3568,24 @@ export function createApp({
      * see followPlanLimits), so applyPlan's "still the old plan's value" test reads the live plan.
      */
     const followPlanEdit = (before, plan) => {
-        if (!before?.key || sameJson(before.tenantLimits ?? {}, plan.tenantLimits ?? {})) return;
+        if (!before?.key) return;
+        const limits = !sameJson(before.tenantLimits ?? {}, plan.tenantLimits ?? {});
+        // A service taken off the plan leaves its businesses, and one added reaches them; an extra an admin gave a
+        // business by hand (never in the old plan) stays. Before, a removed one looked like such an extra for ever (BIL9).
+        const was = new Set(before.services ?? []);
+        const now = new Set(plan.services ?? []);
+        const gone = [...was].filter((s) => !now.has(s));
+        const added = [...now].filter((s) => !was.has(s));
+        if (!limits && !gone.length && !added.length) return;
         db.db.prepare(`SELECT s.tenant_id AS id FROM subscriptions s JOIN tenants t ON t.id = s.tenant_id
                        WHERE s.plan_key = ? AND t.status != 'archived'`).all(plan.key)
-            .forEach(({ id }) => followPlanLimits(id, before.tenantLimits ?? {}, plan.tenantLimits));
+            .forEach(({ id }) => {
+                if (limits) followPlanLimits(id, before.tenantLimits ?? {}, plan.tenantLimits);
+                const tenant = tenancy.getTenant(id);
+                if (!tenant || plan.tenantId === Number(id) || (!gone.length && !added.length)) return;
+                const services = [...new Set([...tenant.services.filter((s) => !gone.includes(s)), ...added])];
+                if (!sameJson([...tenant.services].sort(), [...services].sort())) tenancy.updateTenant(id, { services });
+            });
     };
 
     /**
@@ -3568,6 +3700,7 @@ export function createApp({
             const agreed = raw === undefined || raw === null || raw === '' ? null : amountOr400(raw);
             if (agreed !== null && plan.price) throw new BillingError(`${plan.name} has a list price; an amount is only for plans without one.`);
             let subscription = applyPlan(tenant.id, plan);
+            if (before?.planKey === plan.key) subscription = new BillingStore(db.forTenant(tenant.id)).renewEnd();
             if (payment) subscription = new BillingStore(db.forTenant(tenant.id)).setPayment(payment);
             if (agreed !== null) subscription = new BillingStore(db.forTenant(tenant.id)).setCustomPrice(agreed);
             const charged = chargeIfActive(req, tenant.id, subscription, before?.planKey === plan.key);
@@ -3679,7 +3812,7 @@ export function createApp({
                     .filter(Boolean).join(' and '),
                 amount: amount ? inr(amount, subscription.plan.currency) : '',
                 amount_text: amount ? ` (${inr(amount, subscription.plan.currency)})` : '',
-                date: day(subscription.validUntil ?? subscription.currentPeriodEnd),
+                date: day(subscription.validUntil ?? subscription.renewsAt ?? subscription.currentPeriodEnd),
             }, `topup:${tenant.id}:${Date.now()}`);
             return res.json({ subscription, tenant: tenantOverview(tenancy.getTenant(tenant.id)) });
         } catch (err) {
@@ -3713,7 +3846,17 @@ export function createApp({
                 const rules = policyStore.values(`plan:${before.planKey}`);
                 if (Object.keys(rules).length) policyStore.set(`plan:${key}`, rules);
             }
+            const was = store.row();
             let subscription = store.subscribe(tenant.id, key, { startsAt: before?.startsAt ?? null });
+            // Its own plan is the same subscription under another key: a cancellation made in Plans & billing (now or
+            // at the period end) and a scheduled change stay as they were, or the business keeps sending unbilled (BIL3).
+            if (was) {
+                store.patch({
+                    status: was.status, cancel_at_period_end: was.cancel_at_period_end, cancelled_at: was.cancelled_at,
+                    current_period_end: was.current_period_end, pending_plan_key: was.pending_plan_key,
+                });
+                subscription = store.subscription();
+            }
             const price = before ? (before.plan.price || before.customPrice || 0) : 0;
             if (price) subscription = store.setCustomPrice(price);
             const charged = chargeIfActive(req, tenant.id, subscription);
@@ -3790,7 +3933,8 @@ export function createApp({
     admin.get('/payments', (req, res) => {
         const sums = ledger.all();
         const none = totals([]);
-        const rows = tenancy.listTenants().filter((t) => t.status !== 'archived').map((tenant) => {
+        // A deleted business that still owes money stays listed: its balance must not vanish from every total (ADM1).
+        const rows = tenancy.listTenants({ includeArchived: true }).filter((t) => t.status !== 'archived' || (sums.get(t.id)?.due ?? 0) > 0).map((tenant) => {
             const sub = new BillingStore(db.forTenant(tenant.id)).subscription();
             return {
                 tenantId: tenant.id, name: tenant.name, slug: tenant.slug, status: tenant.status,
@@ -4078,6 +4222,12 @@ export function createApp({
      */
     admin.use('/wuzie/api', (req, res, next) => {
         const { system, runtime } = systemRuntime();
+        // Unlinking, reconnecting or reconfiguring the platform's own number is on record (SEC14).
+        if (!isRead(req.method)) {
+            res.on('finish', () => {
+                if (res.statusCode < 400) audit(req, 'wuzie.number', `${req.method} ${req.path}`.slice(0, 120), {});
+            });
+        }
         req.tenantId = system.id;
         delete req.headers['x-channel-id'];
         bindContext({ tenantId: system.id });
@@ -4294,10 +4444,11 @@ export function createApp({
             const password = String(req.body?.password ?? '');
             await tenancy.setPassword(tenant.id, owner.id, password);
             const active = tenancy.setTenantStatus(tenant.id, 'active');
-            // Its plan starts now, not when it was added.
+            // Its plan starts now, not when it was added; a start date the admin set during setup (still ahead) stays (ADM6).
             const plans = new BillingStore(db.forTenant(tenant.id));
             const sub = plans.subscription();
-            if (sub) plans.subscribe(tenant.id, sub.planKey, { startsAt: new Date() });
+            const agreed = sub?.startsAt && Date.parse(sub.startsAt) > Date.now() ? new Date(sub.startsAt) : null;
+            if (sub) plans.subscribe(tenant.id, sub.planKey, { startsAt: agreed ?? new Date() });
             // The plan is live from now: a paying business owes its price at once.
             const charged = chargeIfActive(req, tenant.id);
             audit(req, 'tenant.activate', tenant.id, { slug: tenant.slug, charged });
@@ -4329,7 +4480,17 @@ export function createApp({
 
     admin.patch('/tenants/:id', async (req, res) => {
         try {
-            const tenant = tenancy.updateTenant(req.params.id, req.body ?? {});
+            // `addServices` / `removeServices`: one switch against what is saved now. A whole `services` list from a
+            // page loaded earlier put back what another admin (or a plan change) had changed since (ADM8).
+            const { addServices, removeServices, ...body } = req.body ?? {};
+            if (addServices !== undefined || removeServices !== undefined) {
+                if (![addServices ?? [], removeServices ?? []].every(Array.isArray)) {
+                    return res.status(400).json({ errors: ['addServices and removeServices must be lists'] });
+                }
+                const now = tenancy.getTenant(req.params.id)?.services ?? [];
+                body.services = [...new Set([...now.filter((s) => !(removeServices ?? []).includes(s)), ...(addServices ?? [])])];
+            }
+            const tenant = tenancy.updateTenant(req.params.id, body);
             if (tenant.status === 'suspended') await closeTenantRuntime(tenant.id);
             audit(req, `tenant.${tenant.status}`, tenant.id, {
                 services: tenant.services,
@@ -4407,7 +4568,9 @@ export function createApp({
                 userId: req.user?.id ?? null,
                 reason: req.body?.reason ?? '',
                 apply: (item) => {
-                    const before = limitNow(tenant.id, item.key);
+                    const before = item.key === 'dailyLimit'
+                        ? { value: limitNow(tenant.id, item.key), own: Boolean(tenancy.getTenant(tenant.id)?.limits?.ownDailyLimit) }
+                        : limitNow(tenant.id, item.key);
                     setLimitValue(tenant.id, item.key, item.value);
                     return before;
                 },
@@ -4794,6 +4957,15 @@ export function createApp({
     admin.delete('/tenants/:id', async (req, res) => {
         try {
             const tenant = tenancy.archiveTenant(req.params.id);
+            // Its numbers are logged out, as a single number's delete does: closing alone kept each login on disk and
+            // left the phones listing this server as a linked device (ADM1). 5 s each at most: it is going anyway.
+            for (const { state } of runtimes.get(tenant.id)?.runtimes.values() ?? []) {
+                try {
+                    await Promise.race([state.transport?.logout?.(), new Promise((resolve) => setTimeout(resolve, 5000).unref?.())]);
+                } catch {
+                    // the business is going anyway
+                }
+            }
             await closeTenantRuntime(tenant.id);
             audit(req, 'tenant.delete', tenant.id, tenant.slug);
             return res.json({ tenant: tenantOverview(tenant), deleted: 1 });
@@ -5098,7 +5270,7 @@ export function createApp({
         const tenant = tenancy.getTenant(req.tenantId);
         const accessError = tenant ? tenantAccessError(tenant, req) : 'tenant not found';
         if (accessError) return res.status(403).json({ errors: [accessError] });
-        const write = req.method !== 'GET' && req.method !== 'HEAD';
+        const write = req.method !== 'GET' && req.method !== 'HEAD' && !DRY_RUN.test(req.path);
         // An ended subscription blocks writes only (docs/bulk.md §16): the business can still read its own data,
         // and nothing sends anyway (billing limits are 0, policy/campaignOps.js). Auth and /me sit above this,
         // so it can still sign in and see why. The super admin is never locked out of a business.
@@ -5145,6 +5317,13 @@ export function createApp({
             console.error('[workflows] sweep failed:', err.message);
             return;
         }
+        // A suspended or deleted business is left alone: rebuilding its runtime here brought its numbers' offline
+        // watch back, and with it false "not connected" problems for a business nobody runs (BIL13).
+        const live = new Map();
+        const sweepable = (tenantId) => {
+            if (!live.has(tenantId)) live.set(tenantId, ['active', 'system'].includes(tenancy.getTenant(tenantId)?.status));
+            return live.get(tenantId);
+        };
         // A campaign runs on the number it was made for; the default only when it names none (or that one is gone).
         const campaignsOn = (tenantId, channelId) => {
             const tenant = runtimeFor(tenantId);
@@ -5158,6 +5337,7 @@ export function createApp({
             // queue their unsent rows again once the number is back online.
             // First, so a campaign waiting its turn (started on a busy number) does not jump ahead of it.
             for (const { id, tenantId, channelId } of openCampaigns(db)) {
+                if (!sweepable(tenantId)) continue;
                 try {
                     // Its number was deleted: nothing can send it, so it says so instead of reading "Running" for ever.
                     if (channelId != null && !runtimeFor(tenantId).channels.get(channelId)) {
@@ -5175,6 +5355,7 @@ export function createApp({
                 }
             }
             for (const { id, tenantId, channelId } of dueCampaigns(db, new Date())) {
+                if (!sweepable(tenantId)) continue;
                 let store = null;
                 let before = null;
                 try {
@@ -5247,6 +5428,7 @@ export function createApp({
             }
             // Repeating campaigns: a finished run books the next one (once; see spawnRecurrences).
             for (const tenantId of recurringTenants(db)) {
+                if (!sweepable(tenantId)) continue;
                 try {
                     const channel = runtimeFor(tenantId).channels.getDefault();
                     const state = channel ? runtimeFor(tenantId).runtimeFor(channel).state : null;
@@ -5270,6 +5452,7 @@ export function createApp({
         }
 
         for (const { runId, tenantId } of due) {
+            if (!sweepable(tenantId)) continue;
             try {
                 const tenant = runtimeFor(tenantId);
                 const channel = tenant.channels.getDefault();
@@ -5329,7 +5512,21 @@ export function createApp({
      * watchdog, so a restart or a dropped session never leaves a number offline
      * until someone opens the Connection page.
      */
+    // Up to RECONNECT_AT_ONCE numbers connect together: one after another, a deploy with 150 numbers brought the last
+    // ones back minutes later, and one slow connect held up every number behind it (TR5).
+    let reconnecting = false;
     const reconnectAll = async () => {
+        if (reconnecting) return; // the last pass is still connecting: the next one would only wait on the same connects
+        reconnecting = true;
+        const connects = new Set();
+        try {
+            await reconnectPass(connects);
+            await Promise.all(connects);
+        } finally {
+            reconnecting = false;
+        }
+    };
+    const reconnectPass = async (connects) => {
         void opsAlerts.tick(); // the hourly "N alerts held back" summary
         // Wuzie's own number (platform/notify.js) stays up through restarts like a business's.
         for (const tenant of [...tenancy.listTenants(), tenancy.systemTenant()].filter(Boolean)) {
@@ -5340,6 +5537,10 @@ export function createApp({
                     if (channel.status !== 'active' || !channel.settings.autoConnect) continue;
                     const { state } = runtime.runtimeFor(channel);
                     const t = state.transport;
+                    if (await state.releaseOverCap?.()) {
+                        logger.warn('number over its business limit: released', { tenantId: tenant.id, channelId: channel.id });
+                        continue;
+                    }
                     // Block, delivery and stuck checks every 10 minutes per connected number, sending or not.
                     if (t?.isConnected?.()) {
                         try {
@@ -5363,10 +5564,19 @@ export function createApp({
                     // A transport mid-reconnect has its own backoff: do not fight it.
                     // An unscanned QR that expired waits for the user to press Connect, or it would show codes forever.
                     if (state.connecting || t?.isConnected?.() || t?.reconnectTimer || t?.connecting || t?.replaced || t?.banned || t?.qrExpired) continue;
-                    const result = await state.connect();
-                    if (result.status >= 400) {
-                        logger.warn('auto-reconnect failed', { tenantId: tenant.id, channelId: channel.id, error: result.body?.errors?.[0] });
-                    }
+                    if (connects.size >= RECONNECT_AT_ONCE) await Promise.race(connects);
+                    const connect = (async () => {
+                        try {
+                            const result = await state.connect();
+                            if (result.status >= 400) {
+                                logger.warn('auto-reconnect failed', { tenantId: tenant.id, channelId: channel.id, error: result.body?.errors?.[0] });
+                            }
+                        } catch (err) {
+                            logger.warn('auto-reconnect error', { tenantId: tenant.id, channelId: channel.id, error: err.message });
+                        }
+                    })();
+                    connects.add(connect);
+                    void connect.finally(() => connects.delete(connect));
                 }
             } catch (err) {
                 logger.warn('auto-reconnect error', { tenantId: tenant.id, error: err.message });
@@ -5389,7 +5599,21 @@ export function createApp({
         boot.unref();
         watchdog.unref();
         // The daily encrypted backup (backup.js): checked hourly, runs once per UTC day.
-        const backupCheck = () => { void runBackupIfDue({ db: db.db, dataDir, alert: opsAlert }); };
+        let prunedDay = '';
+        const backupCheck = () => {
+            void runBackupIfDue({ db: db.db, dataDir, alert: opsAlert });
+            // Once a day, the tables that only grew; every hour, a full disk before it corrupts a login (OPS6).
+            const today = new Date().toISOString().slice(0, 10);
+            if (prunedDay !== today) {
+                prunedDay = today;
+                const removed = pruneOldRows(db.db);
+                if (Object.values(removed).some(Boolean)) logger.info('old rows pruned', removed);
+            }
+            const free = diskFree(dataDir);
+            if (free && free.share < 0.1) {
+                void opsAlert({ kind: 'disk_low', text: `The server's disk is ${Math.round((1 - free.share) * 100)}% full (${Math.round(free.bytes / 1e9)} GB left).` });
+            }
+        };
         const backupBoot = setTimeout(backupCheck, 60_000);
         const backupTimer = setInterval(backupCheck, 3_600_000);
         backupBoot.unref();
@@ -5511,7 +5735,8 @@ export function createApp({
                     .catch(() => undefined);
             }
         }
-        return res.status(status).json({ errors: [status >= 500 ? `Server error: ${err.message}` : err.message] });
+        const message = err.code === 'LIMIT_FILE_SIZE' ? `Files can be up to ${MAX_UPLOAD_MB} MB.` : err.message;
+        return res.status(status).json({ errors: [status >= 500 ? `Server error: ${err.message}` : message] });
     });
     return app;
 }
@@ -5559,16 +5784,30 @@ async function handleInbound(state, message) {
         if ((await handleInteractiveReply(state, saved, message.replyId ?? null)).handled) return saved;
         // Opt-out is always honoured; auto-replies are a capability the
         // channel can be switched out of without going dark on STOP.
-        if (!state.channel.capabilities.includes('auto_replies')) return saved;
+        // Every way out below leaves a line in the Activity log, so a business can see why the bot said nothing (IN5).
+        const skipped = (why) => {
+            state.autoReply?.log?.(saved, 'skipped', '', why);
+            return saved;
+        };
+        if (!state.channel.capabilities.includes('auto_replies')) return skipped('Auto replies are switched off for this number');
         // The admin switched automations/sending off, or the message quota is used up: keep
         // the message, send nothing (the message service would refuse every reply, one inbound_error each).
-        if (state.manager.sendBlock?.('auto_reply') ?? state.manager.capBlock?.(false, 'auto_reply')) return saved;
+        const blocked = state.manager.sendBlock?.('auto_reply') ?? state.manager.capBlock?.(false, 'auto_reply');
+        if (blocked) return skipped(typeof blocked === 'string' ? blocked : 'Automatic replies are paused for this business');
         // A human has the conversation: the bot does not talk over them. The
         // message service enforces this too, but returning early also skips the
         // typing delay and the FAQ lookup.
-        if (state.conversations?.isBotPaused(saved.sender, state.channel.id)) return saved;
+        if (state.conversations?.isBotPaused(saved.sender, state.channel.id)) return skipped('A person is answering this chat, so the bot stays quiet for now');
         // The business switched its auto replies off (Auto replies > Settings); opt-out above still ran.
-        if (!state.autoReply.active()) return saved;
+        if (!state.autoReply.active()) return skipped('Auto replies are switched off in Auto replies > Settings');
+        // A number linked here (this business's other number, another business's, Wuzie's own) is another bot: two of
+        // them would answer each other until a cap stopped them (IN2). Kept, never answered.
+        const linkedNumber = state.db.db.prepare(
+            "SELECT 1 FROM whatsapp_channels WHERE provider_account_id = ? AND status = 'active' LIMIT 1").get(String(saved.sender));
+        if (linkedNumber) return skipped('This is a WhatsApp number linked to Wuzie, so it gets no automatic reply');
+        // HELP, school and FAQ answers count toward the per-contact hourly cap like keyword replies: without it two
+        // bots answering each other's FAQ words would never stop. Over the cap they are left to the engine, which logs it.
+        const roomLeft = state.autoReply.budgetLeft(saved) > 0;
 
         // Menu answers, human handoff, welcome and away messages (autoreply/engine.js).
         // A text-only welcome/away comes back unsent as `early.greeting`: the
@@ -5604,7 +5843,7 @@ async function handleInbound(state, message) {
         }
 
         // HELP lists every keyword the customer can use, whichever engine owns it.
-        if (isHelp(saved.body)) {
+        if (roomLeft && isHelp(saved.body) && !state.autoReply.quiet()) {
             const text = helpText(state);
             if (text) {
                 const outcome = state.messages.send({
@@ -5612,6 +5851,7 @@ async function handleInbound(state, message) {
                 });
                 if (outcome.accepted) {
                     greetingSent();
+                    state.autoReply.noteHit('help', saved);
                     state.db.markInboundReplied(saved.messageId, 'help');
                     state.autoReply.log(saved, 'replied', 'HELP list', text);
                     return saved;
@@ -5621,9 +5861,12 @@ async function handleInbound(state, message) {
 
         // Parent keywords (ATTENDANCE, FEES, LEAVE...) before the FAQ; only a
         // number linked to a student is answered, everyone else falls through.
-        const school = await handleSchoolCommand(state, saved, { greeting: greeting?.text ?? '' });
+        const school = roomLeft ? await handleSchoolCommand(state, saved, { greeting: greeting?.text ?? '' }) : { handled: false };
         if (school.handled) {
-            if (school.sent) greetingSent();
+            if (school.sent) {
+                greetingSent();
+                state.autoReply.noteHit('school', saved);
+            }
             return saved;
         }
 
@@ -5635,7 +5878,7 @@ async function handleInbound(state, message) {
         const policy = state.platformPolicy();
         const faqOn = policy['autoReplies.allowAi'] !== false && policy['faq.autoAnswer'] !== false
             && (state.tenancy?.getTenant(state.db.tenantId)?.services.includes('faq') ?? true) && !state.autoReply.quiet();
-        const hit = faqOn
+        const hit = faqOn && roomLeft
             ? state.knowledge?.answer(saved.body, { channel: state.channel, synonyms: policy['faq.allowSynonyms'] !== false })
             : null;
         if (hit?.item) {
@@ -5647,6 +5890,7 @@ async function handleInbound(state, message) {
             });
             if (outcome.accepted) {
                 greetingSent();
+                state.autoReply.noteHit(`faq:${hit.item.id}`, saved);
                 state.db.markInboundReplied(saved.messageId, `faq:${hit.item.id}`);
                 state.autoReply.log(saved, 'replied', `FAQ: ${hit.item.question ?? hit.item.id}`, hit.item.answer);
                 broadcast(state, {

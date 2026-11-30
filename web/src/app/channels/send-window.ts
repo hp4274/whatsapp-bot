@@ -37,12 +37,24 @@ export class SendWindow {
   protected readonly zones = computed(() => timeZones(this.channel().timezone).map((value) => ({ value, label: zoneLabel(value) })));
   protected readonly zoneLabel = zoneLabel;
 
-  protected readonly enabled = linkedSignal(() => Boolean(this.channel().businessHours));
-  protected readonly start = linkedSignal(() => this.channel().businessHours?.start ?? '09:00');
-  protected readonly end = linkedSignal(() => this.channel().businessHours?.end ?? '18:00');
-  protected readonly zone = linkedSignal(() => this.channel().timezone || 'UTC');
+  /**
+   * The saved hours as text: a live reload hands the card a new Channel object every 10-30 s, and the fields below
+   * reset to the saved values on each one, snapping back what the owner was typing (FEAT6). As a string, the same
+   * hours compare equal and nothing resets until they really change (a save, another tab).
+   */
+  private readonly saved = computed(() =>
+    JSON.stringify({ hours: this.channel().businessHours ?? null, zone: this.channel().timezone || 'UTC' }),
+  );
+  private readonly savedHours = computed(
+    () => JSON.parse(this.saved()) as { hours: Channel['businessHours'] | null; zone: string },
+  );
+
+  protected readonly enabled = linkedSignal(() => Boolean(this.savedHours().hours));
+  protected readonly start = linkedSignal(() => this.savedHours().hours?.start ?? '09:00');
+  protected readonly end = linkedSignal(() => this.savedHours().hours?.end ?? '18:00');
+  protected readonly zone = linkedSignal(() => this.savedHours().zone);
   protected readonly days = linkedSignal(() => {
-    const saved = this.channel().businessHours?.days;
+    const saved = this.savedHours().hours?.days;
     return new Set(
       saved?.length ? saved.map((d) => d.toLowerCase().slice(0, 3)) : WEEKDAYS.map((d) => d.id),
     );

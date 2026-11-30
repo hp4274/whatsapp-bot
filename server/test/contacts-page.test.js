@@ -138,6 +138,15 @@ describe('bulk actions', () => {
         assert.ok(store().get(ids[2]).tags.includes('filtered'));
     });
 
+    it('applies to every match past 10,000, not only the first 10,000 (FEAT4)', async () => {
+        const many = Array.from({ length: 10_050 }, (_, i) => ({ phone: `+9192${String(i).padStart(8, '0')}`, name: `M${i}` }));
+        store().importMany(many, { tags: ['many'] });
+        const res = await call(token, 'POST', '/api/contacts/bulk', { filter: { tags: ['many'] }, action: 'optOut', reason: 'asked' });
+        assert.equal(res.body.affected, 10_050);
+        assert.equal(db.forTenant(1).isOptedOut('919200010049'), true, 'the last one too');
+        await call(token, 'POST', '/api/contacts/bulk', { filter: { tags: ['many'] }, action: 'delete' });
+    });
+
     it('validates the request', async () => {
         const bad = async (body) => (await call(token, 'POST', '/api/contacts/bulk', body)).status;
         assert.equal(await bad({ ids, action: 'explode' }), 400);
