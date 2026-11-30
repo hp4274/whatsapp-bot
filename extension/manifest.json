@@ -5,12 +5,14 @@
   "description": "Send WhatsApp messages to a CSV list or a Wuzie campaign through your own WhatsApp Web.",
   "minimum_chrome_version": "116",
   "icons": {
-    "64": "icon.png"
+    "64": "icon.png",
+    "128": "icon128.png"
   },
   "action": {
     "default_title": "Wuzie Sender",
     "default_icon": {
-      "64": "icon.png"
+      "64": "icon.png",
+      "128": "icon128.png"
     }
   },
   "background": {

@@ -73,7 +73,9 @@ main() {
     kept=$(mktemp -d)
     cp web/dist/web/browser/*.js "$kept"/ 2>/dev/null || true
     npm --prefix web ci
-    npm run build
+    # The type-check worker has its own small heap and died on the VPS (ERR_WORKER_OUT_OF_MEMORY): run it in the main
+    # process, whose heap NODE_OPTIONS can raise.
+    NG_BUILD_PARALLEL_TS=0 NODE_OPTIONS=--max-old-space-size=3072 npm run build
     cp -n "$kept"/*.js web/dist/web/browser/ 2>/dev/null || true
     rm -rf "$kept"
     echo "$web_tree" > web/dist/.web-tree
