@@ -54,6 +54,8 @@ jobs:
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          # The VPS builds the frontend itself, which takes longer than the action's default 10 minutes.
+          command_timeout: 30m
           script: |
             set -e
             sudo -u whatsapp git -C /var/www/whatsapp-bot fetch origin master

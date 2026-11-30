@@ -29,6 +29,11 @@ export const routes: Routes = [
     loadComponent: () => import('./otp/otp-docs').then((m) => m.OtpDocs),
   },
   {
+    path: 'privacy-policy',
+    title: 'Privacy policy - Wuzie',
+    loadComponent: () => import('./legal/privacy').then((m) => m.Privacy),
+  },
+  {
     path: 'login',
     title: 'Sign in - Wuzie',
     loadComponent: () => import('./auth/login').then((m) => m.LoginView),

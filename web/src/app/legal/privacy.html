@@ -1,0 +1,87 @@
+<!-- The privacy policy: the ink header panel, then the policy in the blog's reading column. -->
+<a class="skip-to-content" href="#main" (click)="skip($event)">Skip to content</a>
+
+<app-landing-nav [inPage]="false" />
+
+<main id="main" tabindex="-1">
+  <article aria-labelledby="privacy-title">
+    <header class="head field">
+      <div class="wrap narrow">
+        <p class="eyebrow">Legal</p>
+        <h1 id="privacy-title">Privacy policy</h1>
+        <p class="lede">
+          What Wuzie and the Wuzie Sender Chrome extension collect, why, who sees it, and how to have it removed.
+        </p>
+        <p class="byline">Last updated <time [attr.datetime]="updated">30 November 2026</time></p>
+      </div>
+    </header>
+
+    <div class="wrap narrow prose">
+      <p>
+        Wuzie lets businesses send WhatsApp messages, campaigns and automatic replies from their own WhatsApp number.
+        This policy covers the website, the dashboard and the Wuzie Sender Chrome extension. We do not sell personal
+        data and we do not use it for advertising.
+      </p>
+
+      <h2>What we collect</h2>
+      <ul>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your account:</strong> your name, business name, email address, phone number and password (stored only as a hash).</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your contacts:</strong> the names, phone numbers and other columns you upload or type in, so messages can go to them.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your messages:</strong> the messages, templates and files you send, the replies your customers send back, and each message's delivery and read status.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your WhatsApp link:</strong> when you link a number, the session that keeps it signed in is stored encrypted on our server.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Plan and payments:</strong> your plan, its dates and the payments you record with us. We do not take or store card details.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Enquiries:</strong> what you write in the contact form on our website.</span></li>
+      </ul>
+
+      <h2>The Chrome extension</h2>
+      <p>
+        Wuzie Sender works only on WhatsApp Web and on Wuzie. It keeps your sign-in token and the send in progress
+        in your browser's storage, sends the messages you chose through your own WhatsApp Web tab, and reports each
+        result to your Wuzie account so it shows in your history. It does not read your other chats, and it does not
+        run on any other website.
+      </p>
+
+      <h2>How we use it</h2>
+      <ul>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span>To send your messages and campaigns, and to show you their results.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span>To answer customers automatically when you turn on automatic replies.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span>To keep your number safe: pacing sends, counting against your plan and warning you about problems.</span></li>
+        <li><i class="ti ti-check" aria-hidden="true"></i><span>To email you about your account, and to reply when you contact us.</span></li>
+      </ul>
+
+      <h2>Who we share it with</h2>
+      <p>
+        Messages go through WhatsApp, run by Meta, under its own terms. If you ask for message variations, the
+        message text is sent to the AI provider we use for that, only to write the variations. Emails go out through
+        our email provider. Apart from these, we share data only when the law requires it.
+      </p>
+
+      <h2>How long we keep it</h2>
+      <p>
+        We keep your data while your account is open. You can delete contacts, files and campaigns yourself at any
+        time, and finished campaigns can be cleared automatically after a number of days you choose. When you close
+        your account, we delete its data, apart from records the law asks us to keep.
+      </p>
+
+      <h2>Your choices</h2>
+      <p>
+        You can see, change, download or delete your data, or close your account, by writing to us. Your customers
+        can ask you, or us, to stop messaging them, and we will help you honour that.
+      </p>
+
+      <h2>Security</h2>
+      <p>
+        Data travels over HTTPS, passwords are hashed, and WhatsApp sessions and keys are encrypted on our server.
+        Access is limited to the people who run the service.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions or requests about your data: <a [href]="'mailto:' + email">{{ email }}</a>. If we change this
+        policy, we will update the date at the top of this page.
+      </p>
+    </div>
+  </article>
+</main>
+
+<app-landing-footer [inPage]="false" />

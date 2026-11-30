@@ -501,9 +501,9 @@ function readStoredTheme(): ThemeMode {
   return stored === 'light' || stored === 'dark' || stored === 'auto' ? stored : 'auto';
 }
 
-/** The landing page (`/`, with any fragment or query), the blog, the public docs and the sign-in screen: no shell, and always light. */
+/** The landing page (`/`, with any fragment or query), the blog, the public docs, the privacy policy and the sign-in screen: no shell, and always light. */
 export function isBare(url: string): boolean {
   const path = url.split(/[?#]/)[0];
   return path === '/' || path === '' || path.startsWith('/login') || path === '/blog' || path.startsWith('/blog/')
-    || path.startsWith('/docs/');
+    || path.startsWith('/docs/') || path === '/privacy-policy';
 }
