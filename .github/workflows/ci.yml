@@ -39,6 +39,13 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      # The deploy ships this build: the VPS took 8+ minutes to build what takes 20 seconds here.
+      - if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
 
   deploy:
     name: Deploy to VPS
@@ -47,6 +54,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Copy the built frontend to the VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: web/dist
+          target: /tmp/wuzie-web
+          strip_components: 1
+          rm: true
+
       - name: Run Deploy Script on VPS via SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
@@ -54,10 +78,12 @@ jobs:
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          # The VPS builds the frontend itself, which takes longer than the action's default 10 minutes.
+          # Room for deploy.sh's own build, which only runs if the copied one is missing.
           command_timeout: 30m
+          # The exact commit CI built, not origin/master: a newer push must not pair its code with this build.
           script: |
             set -e
             sudo -u whatsapp git -C /var/www/whatsapp-bot fetch origin master
-            sudo -u whatsapp git -C /var/www/whatsapp-bot checkout -B master origin/master
-            sudo -u whatsapp bash /var/www/whatsapp-bot/scripts/deploy.sh
+            sudo -u whatsapp git -C /var/www/whatsapp-bot checkout -B master ${{ github.sha }}
+            sudo -u whatsapp env WEB_DIST=/tmp/wuzie-web/dist bash /var/www/whatsapp-bot/scripts/deploy.sh
+            rm -rf /tmp/wuzie-web

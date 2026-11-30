@@ -54,9 +54,16 @@ main() {
     git log --oneline "$before"..HEAD | head -20
   fi
 
-  echo "Installing server dependencies from the lock file..."
-  # Dev dependencies are screenshot scripts only; production never loads them.
-  npm --prefix server ci --omit=dev
+  # Dev dependencies are screenshot scripts only; production never loads them. Skipped while the lock file is unchanged.
+  local lock
+  lock=$(git rev-parse HEAD:server/package-lock.json)
+  if [ "$(cat server/node_modules/.lock-tree 2>/dev/null)" != "$lock" ]; then
+    echo "Installing server dependencies from the lock file..."
+    npm --prefix server ci --omit=dev
+    echo "$lock" > server/node_modules/.lock-tree
+  else
+    echo "server/package-lock.json unchanged: keeping server/node_modules."
+  fi
   # A warning only (docs/OPS.md): a deploy is not held back by an advisory, but it is seen.
   npm --prefix server audit --omit=dev --audit-level=high \
     || echo "WARNING: npm audit reports high-severity issues (or could not run). Review them after this deploy."
@@ -66,16 +73,23 @@ main() {
   local web_tree
   web_tree=$(git rev-parse HEAD:web)
   if [ "$(cat web/dist/.web-tree 2>/dev/null)" != "$web_tree" ]; then
-    echo "Building frontend..."
     # The build deletes the old page files, and a tab opened before the deploy loads them on its next page: they
     # stay beside the new ones (names are content hashes, so they never collide) (OPS7).
     local kept
     kept=$(mktemp -d)
     cp web/dist/web/browser/*.js "$kept"/ 2>/dev/null || true
-    npm --prefix web ci
-    # The type-check worker has its own small heap and died on the VPS (ERR_WORKER_OUT_OF_MEMORY): run it in the main
-    # process, whose heap NODE_OPTIONS can raise.
-    NG_BUILD_PARALLEL_TS=0 NODE_OPTIONS=--max-old-space-size=3072 npm run build
+    if [ -n "${WEB_DIST:-}" ] && [ -d "$WEB_DIST/web/browser" ]; then
+      # CI built this exact commit (.github/workflows/ci.yml): building again here took 8+ minutes.
+      echo "Using the frontend CI built..."
+      rm -rf web/dist
+      cp -r "$WEB_DIST" web/dist
+    else
+      echo "Building frontend..."
+      npm --prefix web ci
+      # The type-check worker has its own small heap and died on the VPS (ERR_WORKER_OUT_OF_MEMORY): run it in the
+      # main process, whose heap NODE_OPTIONS can raise.
+      NG_BUILD_PARALLEL_TS=0 NODE_OPTIONS=--max-old-space-size=3072 npm run build
+    fi
     cp -n "$kept"/*.js web/dist/web/browser/ 2>/dev/null || true
     rm -rf "$kept"
     echo "$web_tree" > web/dist/.web-tree
