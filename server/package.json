@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch --watch-path=src src/index.js",
-    "test": "node --import ./test/isolate-home.js --test test/",
+    "test": "node --import ./test/isolate-home.js --test \"test/**/*.test.js\"",
     "restore": "node scripts/restore.js",
     "auth:decrypt": "node scripts/auth-decrypt.js"
   },

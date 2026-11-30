@@ -1,5 +1,5 @@
-# Every push and pull request runs the whole suite (server, extension, web) and the production build, so a
-# regression shows up here instead of on the server. scripts/deploy.sh pulls main: keep main green.
+# Every push and pull request runs the whole suite (server, extension, web) and the production build. A push to
+# master then deploys to the VPS, only once both pass (scripts/deploy.sh follows origin/master).
 name: CI
 
 on:
@@ -21,7 +21,7 @@ jobs:
         working-directory: server
       - run: npm test
         working-directory: server
-      - run: node --test extension/
+      - run: node --test "extension/*.test.mjs"
 
   web:
     runs-on: ubuntu-latest
@@ -39,3 +39,23 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+
+  deploy:
+    name: Deploy to VPS
+    needs: [server, web]
+    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Run Deploy Script on VPS via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -e
+            sudo -u whatsapp git -C /var/www/whatsapp-bot fetch origin master
+            sudo -u whatsapp git -C /var/www/whatsapp-bot checkout -B master origin/master
+            sudo -u whatsapp bash /var/www/whatsapp-bot/scripts/deploy.sh
