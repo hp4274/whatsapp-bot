@@ -1,6 +1,7 @@
 @use '../school/school-shared' as s;
 
 @include s.all;
+@include s.field; // not in s.all
 @include s.switch;
 
 :host { @include s.fit-grid; display: grid; gap: var(--space-xl); align-content: start; }

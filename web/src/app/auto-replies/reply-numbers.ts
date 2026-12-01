@@ -56,6 +56,7 @@ import { Store } from '../core/store';
   `,
   styles: `
     @use '../school/school-shared' as s;
+    @include s.card;
     @include s.switch;
     .rn { display: grid; gap: var(--space-md); padding: var(--space-lg) var(--space-xl); }
     header { display: flex; align-items: flex-start; gap: var(--space-md); }

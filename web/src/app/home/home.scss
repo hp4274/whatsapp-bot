@@ -55,6 +55,9 @@ h3 {
   justify-content: space-between;
   gap: var(--space-md);
   margin-bottom: var(--space-md);
+
+  // A borderless button: its text, not its padding, lines up with the card's edge.
+  > .btn.ghost { margin-inline-end: -11px; }
 }
 
 .recent {

@@ -99,7 +99,7 @@
       </form>
     } @else {
       <p class="phone">
-        <span class="mono">{{ phone() || 'Phone number not added' }}</span>
+        <span [class.mono]="phone()">{{ phone() || 'Phone number not added' }}</span>
         @if (ch.health?.accountType; as kind) {
           <span class="kind" [class.biz]="kind === 'business'" [title]="kind === 'business' ? 'Linked from the WhatsApp Business app' : 'Linked from the regular WhatsApp app'">
             <i class="ti ti-{{ kind === 'business' ? 'building-store' : 'brand-whatsapp' }}" aria-hidden="true"></i>

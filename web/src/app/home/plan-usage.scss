@@ -60,10 +60,10 @@ li > .ti,
   color: var(--text-muted);
 }
 
-// The four main meters in one row when there is room, wrapping to two and then one on a phone.
+// Two meters a row at most, one on a phone: four in a row put each figure beside the next meter's label.
 .meters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(220px, calc((100% - var(--space-xl)) / 2)), 1fr));
   gap: var(--space-md) var(--space-xl);
   margin: 0;
   padding: 0;

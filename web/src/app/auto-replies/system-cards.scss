@@ -1,5 +1,7 @@
 @use '../school/school-shared' as s;
 
+@include s.tones;
+@include s.pill;
 @include s.advanced;
 
 :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
