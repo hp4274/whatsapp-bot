@@ -62,3 +62,7 @@ Thumbs.db
 
 # scripts/deploy.sh: the commit to roll back to
 .deploy-previous
+
+# Local notes and sample data, kept on disk but not in git.
+/MEMORY.md
+/sample_contacts.csv

@@ -52,6 +52,8 @@ const TYPE_ICON: Record<string, string> = {
 const SHOP_MODE: Record<string, ShopMode> = { order: 'order', appointment: 'booking' };
 /** The list is filtered client-side, so fetch enough rows that search and status chips feel instant. */
 const FETCH_LIMIT = 500;
+
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 /** Record rows per page. */
 const PAGE_SIZE = 20;
 
@@ -372,7 +374,6 @@ export class RecordsView {
     if (Number.isNaN(d)) return '';
     const secs = Math.round((d - Date.now()) / 1000);
     const abs = Math.abs(secs);
-    const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
     if (abs < 60) return rtf.format(secs, 'second');
     if (abs < 3600) return rtf.format(Math.round(secs / 60), 'minute');
     if (abs < 86400) return rtf.format(Math.round(secs / 3600), 'hour');

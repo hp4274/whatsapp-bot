@@ -1,7 +1,7 @@
 /**
  * Storage: the per-tenant library of uploaded files and its duplicate check.
  *
- * The HTTP tests share the real server/uploads directory (as the media tests
+ * The HTTP tests share the app's uploads directory (in the test run's data folder, as the media tests
  * do), so every name and byte string carries a per-run tag and the tests only
  * look at their own files.
  */
@@ -17,9 +17,10 @@ import { DEFAULTS, TRANSPORT_SANDBOX } from '../src/config.js';
 import { Database } from '../src/db.js';
 import { MediaStore } from '../src/mediaStore.js';
 import { StorageStore, sha256Of } from '../src/storage/store.js';
+import { UPLOAD_DIR } from '../src/app.js';
 import { createTestApp, sessionFor } from './helpers.js';
 
-const UPLOADS = path.resolve(import.meta.dirname, '..', 'uploads');
+const UPLOADS = UPLOAD_DIR; // the test run's own data folder (test/isolate-home.js)
 const tag = `st${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsender-storage-'));
 

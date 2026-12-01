@@ -3,8 +3,8 @@
  * for the inline script the Angular build emits (it flips the deferred
  * stylesheet's media back to "all"; without its hash the app renders unstyled).
  *
- * The CSP allows only this origin plus Google Fonts (stylesheet from
- * fonts.googleapis.com, font files from fonts.gstatic.com). Inline styles stay
+ * The CSP allows only this origin (fonts are served from here too, not Google
+ * Fonts). Inline styles stay
  * allowed: Angular injects component styles as <style> tags.
  */
 
@@ -46,8 +46,8 @@ export function contentSecurityPolicy(scriptHashes = []) {
     return [
         "default-src 'self'",
         `script-src 'self'${scriptHashes.length ? ` ${scriptHashes.join(' ')}` : ''}`,
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com data:",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self' data:",
         "img-src 'self' data: blob:",
         "connect-src 'self'",
         "object-src 'none'",

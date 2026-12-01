@@ -106,3 +106,22 @@ it('without a key it refuses, writes nothing, alerts once, and waits for the nex
         process.env.WHATSAPP_ENCRYPTION_KEY = KEY;
     }
 });
+
+it('mirrors uploads once, encrypted, and drops ones deleted since', async () => {
+    const uploads = path.join(dataDir, 'uploads');
+    fs.mkdirSync(uploads, { recursive: true });
+    fs.writeFileSync(path.join(uploads, 'a.jpg'), 'photo a');
+    fs.writeFileSync(path.join(uploads, 'b.pdf'), 'file b');
+    const mirror = path.join(dataDir, 'backups', 'uploads');
+
+    const first = await runBackup({ db: db.db, dataDir, now: new Date('2026-11-01T03:00:00Z') });
+    assert.deepEqual(first.uploads, { copied: 2, removed: 0, total: 2 });
+    assert.deepEqual(fs.readdirSync(mirror).sort(), ['a.jpg.enc', 'b.pdf.enc']);
+    assert.ok(!fs.readFileSync(path.join(mirror, 'a.jpg.enc')).includes('photo a'), 'stored encrypted');
+
+    fs.rmSync(path.join(uploads, 'a.jpg'));
+    fs.writeFileSync(path.join(uploads, 'c.png'), 'photo c');
+    const second = await runBackup({ db: db.db, dataDir, now: new Date('2026-11-02T03:00:00Z') });
+    assert.deepEqual(second.uploads, { copied: 1, removed: 1, total: 2 });
+    assert.deepEqual(fs.readdirSync(mirror).sort(), ['b.pdf.enc', 'c.png.enc']);
+});

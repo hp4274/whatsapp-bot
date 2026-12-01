@@ -252,9 +252,10 @@ export class ChannelsOps {
     );
   }
 
-  protected shadowTriggers(row: NumberHealth) {
-    return (row.brakeHealth?.events ?? []).filter((e) => e.kind === 'shadow');
-  }
+  /** Shadow triggers of the number whose history dialog is open. */
+  protected readonly shadowTriggers = computed(() =>
+    (this.pending()?.row.brakeHealth?.events ?? []).filter((e) => e.kind === 'shadow'),
+  );
 
   protected brakeName(code: string): string {
     return BRAKE_NAMES[code] ?? code;

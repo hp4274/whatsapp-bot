@@ -37,6 +37,8 @@ jobs:
         working-directory: web
       - run: npx ng test --watch=false
         working-directory: web
+      # fonttools lets the build cut the icon font to the icons the app uses (web/scripts/icons.mjs): 756 KB to ~100 KB.
+      - run: pip install fonttools brotli
       - run: npm run build
         working-directory: web
       # The deploy ships this build: the VPS took 8+ minutes to build what takes 20 seconds here.

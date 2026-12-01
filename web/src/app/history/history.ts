@@ -163,11 +163,11 @@ export class HistoryView {
     this.recipient.set('');
   }
 
-  protected countEntries(): { status: string; n: number }[] {
-    return Object.entries(this.counts())
+  protected readonly countEntries = computed((): { status: string; n: number }[] =>
+    Object.entries(this.counts())
       .map(([status, n]) => ({ status, n }))
-      .sort((a, b) => a.status.localeCompare(b.status));
-  }
+      .sort((a, b) => a.status.localeCompare(b.status)),
+  );
 
   protected toneFor(status: string): string {
     return STATUS_TONE[status] ?? 'tone-mute';

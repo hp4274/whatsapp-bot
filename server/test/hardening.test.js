@@ -85,8 +85,8 @@ describe('security headers', () => {
             const csp = headers.get('content-security-policy');
             // Framed only by itself and the Wuzie Sender popup (an extension page inside WhatsApp Web).
             assert.match(csp, /frame-ancestors 'self' chrome-extension: https:\/\/web\.whatsapp\.com(;|$)/);
-            assert.match(csp, /style-src [^;]*https:\/\/fonts\.googleapis\.com/);
-            assert.match(csp, /font-src [^;]*https:\/\/fonts\.gstatic\.com/);
+            assert.match(csp, /style-src 'self' 'unsafe-inline'(;|$)/, 'no third-party stylesheets');
+            assert.match(csp, /font-src 'self' data:(;|$)/, 'fonts are served from here');
             assert.equal(headers.get('strict-transport-security'), null, 'no HSTS over plain http');
         }
     });

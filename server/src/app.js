@@ -13,7 +13,6 @@ import { addUploaded, readEntries, saveFetched } from './numberCollections.js';
 import fs from 'node:fs';
 import { isIP } from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import multer from 'multer';
 
@@ -173,7 +172,9 @@ const mediaUpload = multer({
 /** Media: the bytes must be the type the browser claimed (jpeg/png/pdf/doc/docx/mp4/3gp). */
 const mediaContentError = (file) => fileTypeError(file.buffer, { mimetype: file.mimetype, filename: file.originalname });
 
-const UPLOAD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads');
+// In the data folder: backed up (backup.js), and kept when the checkout is re-cloned. index.js moves the old
+// server/uploads here once.
+export const UPLOAD_DIR = path.join(APP_DIR, 'uploads');
 const ALLOWED_MEDIA_TYPES = new Set([
     'application/pdf',
     'application/msword',

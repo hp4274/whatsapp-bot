@@ -242,7 +242,7 @@
           </ul>
           <h4 class="hist-h">Shadow triggers (7 days, not applied)</h4>
           <ul class="hist">
-            @for (e of shadowTriggers(p.row); track e.at + e.code) {
+            @for (e of shadowTriggers(); track e.at + e.code) {
               <li>
                 <span class="strong">{{ brakeName(e.code) }}</span>
                 <span class="sub">{{ when(e.at) }}@if (e.detail) { · {{ e.detail }} }</span>

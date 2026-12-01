@@ -120,6 +120,23 @@ function niceStep(raw: number): number {
 /** Transport ids from the server mapped to what an operator would call them. */
 const PROVIDERS: Record<string, string> = { baileys: 'WhatsApp QR' };
 
+/** Usage against a plan cap. A cap of 0 means no limit. */
+function meters(p: PlanRow) {
+  // cap null = no limit; 0 = none allowed, so any use is over it.
+  const meter = (label: string, icon: string, used: number, cap: number | null) => ({
+    label,
+    icon,
+    used,
+    cap,
+    pct: cap === null ? 0 : cap === 0 ? 100 : Math.min(100, Math.round((used / cap) * 100)),
+  });
+  return [
+    meter('Numbers', 'device-mobile', p.usage.channels, p.limits.maxChannels),
+    meter('Users', 'users', p.usage.users, p.limits.maxUsers),
+    meter('Templates', 'file-text', p.usage.templates, p.limits.maxTemplates),
+  ];
+}
+
 /**
  * Read-only platform pages for the super admin: plans, usage, health,
  * audit logs and channels.
@@ -445,21 +462,12 @@ export class AdminOpsView {
     return STATE_COPY[s] ?? { label: s, icon: 'help-circle' };
   }
 
+  /** Meters per plan row, built once per load instead of on every check. */
+  private readonly meterMap = computed(() => new Map(this.plans().map((p) => [p, meters(p)])));
+
   /** Usage against a plan cap. A cap of 0 means no limit. */
   protected planMeters(p: PlanRow) {
-    // cap null = no limit; 0 = none allowed, so any use is over it.
-    const meter = (label: string, icon: string, used: number, cap: number | null) => ({
-      label,
-      icon,
-      used,
-      cap,
-      pct: cap === null ? 0 : cap === 0 ? 100 : Math.min(100, Math.round((used / cap) * 100)),
-    });
-    return [
-      meter('Numbers', 'device-mobile', p.usage.channels, p.limits.maxChannels),
-      meter('Users', 'users', p.usage.users, p.limits.maxUsers),
-      meter('Templates', 'file-text', p.usage.templates, p.limits.maxTemplates),
-    ];
+    return this.meterMap().get(p) ?? meters(p);
   }
 
   protected tone(pct: number): string {

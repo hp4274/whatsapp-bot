@@ -260,7 +260,7 @@ export class App {
           });
       };
       load();
-      const timer = setInterval(load, HEALTH_REFRESH_MS);
+      const timer = setInterval(() => document.hidden || load(), HEALTH_REFRESH_MS);
       onCleanup(() => {
         clearInterval(timer);
         inflight?.unsubscribe();

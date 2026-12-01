@@ -126,6 +126,19 @@ const RENAMED: Readonly<Record<string, string>> = {
   'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
 };
 
+const offsetFormats = new Map<string, Intl.DateTimeFormat>();
+const clockFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per zone; a bad zone throws here and is never cached. */
+function cached(map: Map<string, Intl.DateTimeFormat>, zone: string, make: () => Intl.DateTimeFormat) {
+  let fmt = map.get(zone);
+  if (!fmt) {
+    fmt = make();
+    map.set(zone, fmt);
+  }
+  return fmt;
+}
+
 /**
  * A zone as people know it: "Asia/Kolkata (GMT+5:30)". The stored value stays what the browser gave (both names
  * mean the same zone to the server); only what is shown changes. The offset is today's, so it follows daylight saving.
@@ -133,7 +146,11 @@ const RENAMED: Readonly<Record<string, string>> = {
 export function zoneLabel(zone: string, at = new Date()): string {
   const name = (RENAMED[zone] ?? zone).split('_').join(' ');
   try {
-    const offset = new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'shortOffset' })
+    const offset = cached(
+      offsetFormats,
+      zone,
+      () => new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'shortOffset' }),
+    )
       .formatToParts(at)
       .find((p) => p.type === 'timeZoneName')?.value;
     return offset ? `${name} (${offset === 'GMT' ? 'GMT+0' : offset})` : name;
@@ -148,13 +165,19 @@ export function nowIn(
   at = new Date(),
 ): { day: string; time: string; minutes: number } {
   try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: zone || 'UTC',
-      hour12: false,
-      weekday: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).formatToParts(at);
+    const timeZone = zone || 'UTC';
+    const parts = cached(
+      clockFormats,
+      timeZone,
+      () =>
+        new Intl.DateTimeFormat('en-GB', {
+          timeZone,
+          hour12: false,
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+    ).formatToParts(at);
     const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
     const hour = get('hour') === '24' ? '00' : get('hour');
     return {

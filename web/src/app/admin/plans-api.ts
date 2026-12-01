@@ -242,13 +242,20 @@ export function formatPrice(plan: Pick<Plan, 'price' | 'currency' | 'interval'>)
   return `${money(plan.price, plan.currency)}/${plan.interval}`;
 }
 
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
 export function money(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency,
-      maximumFractionDigits: 0,
-    }).format(amount);
+    let fmt = moneyFormats.get(currency);
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(undefined, {
+        style: 'currency',
+        currency,
+        maximumFractionDigits: 0,
+      });
+      moneyFormats.set(currency, fmt);
+    }
+    return fmt.format(amount);
   } catch {
     // unknown currency code: still show the number
     return `${currency} ${amount}`;

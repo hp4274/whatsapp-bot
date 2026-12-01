@@ -170,7 +170,8 @@ export class Store {
     });
     this.refreshStats();
     this.listen();
-    this.clock ??= setInterval(() => this.now.set(Date.now()), 1000);
+    // A hidden tab skips the tick (every countdown and "x min ago" re-renders on it); the next one after it shows catches up.
+    this.clock ??= setInterval(() => document.hidden || this.now.set(Date.now()), 1000);
   }
 
   /** A send keeps running on the server after a tab closes, so ask where it got to. */

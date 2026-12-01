@@ -4,6 +4,7 @@
  *   backups/YYYY-MM-DD/messages.db.enc        the database (VACUUM INTO, then encrypted)
  *   backups/YYYY-MM-DD/logins/<path>.enc      every Baileys login file, one by one (copied as it is when
  *                                             WHATSAPP_ENCRYPT_AUTH already sealed it)
+ *   backups/uploads/<name>.enc                every uploaded file, one rolling mirror (not per day)
  *   backups/last.json                         the last attempt, for the admin view
  *
  * Backups hold phone numbers, so a plaintext copy is never kept: the VACUUM
@@ -25,6 +26,7 @@ export const KEEP_DAYS = 7;
 const DB_FILE = 'messages.db.enc';
 const LOGINS = 'logins';
 const LAST_FILE = 'last.json';
+const UPLOADS = 'uploads';
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const backupsDir = (dataDir) => path.join(dataDir, 'backups');
@@ -78,6 +80,44 @@ function prune(root, keep = KEEP_DAYS) {
 }
 
 /**
+ * Uploads in one rolling encrypted mirror (backups/uploads/<name>.enc), not in each day: they are large and never
+ * change once written (unique names), so only new files are copied and deleted ones leave the mirror.
+ * Returns { copied, removed, total }.
+ */
+async function mirrorUploads(dataDir, root) {
+    const src = path.join(dataDir, UPLOADS);
+    const dest = path.join(root, UPLOADS);
+    let names;
+    try {
+        names = fs.readdirSync(src).filter((n) => fs.statSync(path.join(src, n)).isFile());
+    } catch {
+        names = [];
+    }
+    fs.mkdirSync(dest, { recursive: true });
+    let copied = 0;
+    for (const name of names) {
+        const to = path.join(dest, `${name}.enc`);
+        if (fs.existsSync(to)) continue;
+        try {
+            await encryptFile(path.join(src, name), `${to}.tmp`);
+            fs.renameSync(`${to}.tmp`, to); // a half-written copy never looks done
+            copied += 1;
+        } catch (err) {
+            fs.rmSync(`${to}.tmp`, { force: true });
+            if (err.code !== 'ENOENT') throw err; // deleted while we copied
+        }
+    }
+    const keep = new Set(names.map((n) => `${n}.enc`));
+    let removed = 0;
+    for (const name of fs.readdirSync(dest)) {
+        if (keep.has(name)) continue;
+        fs.rmSync(path.join(dest, name), { force: true });
+        removed += 1;
+    }
+    return { copied, removed, total: names.length };
+}
+
+/**
  * Back up now. Resolves to the recorded result; throws (after recording it) on failure.
  * @param {{ db: import('node:sqlite').DatabaseSync, dataDir: string, now?: Date }} opts
  */
@@ -120,9 +160,10 @@ export async function runBackup({ db, dataDir, now = new Date() }) {
         fs.rmSync(dir, { recursive: true, force: true });
         fs.renameSync(work, dir);
         prune(root);
+        const uploads = await mirrorUploads(dataDir, root);
         const entry = {
             at: now.toISOString(), day, ok: true, dir,
-            bytes: fs.statSync(path.join(dir, DB_FILE)).size, loginFiles: logins, error: null,
+            bytes: fs.statSync(path.join(dir, DB_FILE)).size, loginFiles: logins, uploads, error: null,
         };
         recordLast(dataDir, entry);
         logger.info('backup written', { day, bytes: entry.bytes, loginFiles: logins });

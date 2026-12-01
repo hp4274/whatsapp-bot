@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import express from 'express';
 
-import { closeApp, createApp } from './app.js';
+import { UPLOAD_DIR, closeApp, createApp } from './app.js';
 import { APP_DIR, ensureAppDir, loadConfig } from './config.js';
 import { Database } from './db.js';
 import { createOpsAlerts } from './observability/alerts.js';
@@ -39,6 +39,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 
 ensureAppDir();
+moveOldUploads();
 // Crash restarts (pm2, ecosystem.config.cjs) show as the process_restarts metric.
 const restarts = trackRestarts(APP_DIR);
 const config = loadConfig();
@@ -130,6 +131,35 @@ const server = app.listen(PORT, HOST, () => {
 });
 
 let shuttingDown = false;
+/**
+ * Uploads used to live in server/uploads, beside the code: lost on a re-clone and never backed up. Moves what is
+ * there into the data folder, once (names are unique ids; one already moved is left where it is). Only here, at
+ * startup: tests import app.js with a temporary data folder and must not take the real files.
+ */
+function moveOldUploads() {
+    const old = path.join(HERE, '..', 'uploads');
+    if (!fs.existsSync(old) || path.resolve(old) === path.resolve(UPLOAD_DIR)) return;
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    let moved = 0;
+    for (const name of fs.readdirSync(old)) {
+        const from = path.join(old, name);
+        const to = path.join(UPLOAD_DIR, name);
+        if (fs.existsSync(to) || !fs.statSync(from).isFile()) continue;
+        try {
+            fs.renameSync(from, to);
+        } catch (err) {
+            if (err.code !== 'EXDEV') throw err;
+            fs.copyFileSync(from, to); // another disk: copy, then remove
+            fs.rmSync(from);
+        }
+        moved += 1;
+    }
+    if (moved) logger.info('uploads moved into the data folder', { moved, to: UPLOAD_DIR });
+    try {
+        fs.rmdirSync(old); // only when empty
+    } catch { /* files left (already there under the new folder): kept for a look by hand */ }
+}
+
 async function shutdown(signal, code = 0) {
     if (shuttingDown) return;
     shuttingDown = true;

@@ -44,15 +44,23 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   return diff > 0 ? `in ${n}${unit}` : `${n}${unit} ago`;
 }
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** `YYYY-MM-DD` on the wall clock of `zone` (the browser's when unset or unknown). */
 export function dayKey(at: Date, zone?: string | null): string {
-  const fmt = (timeZone?: string) =>
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(at);
+  const fmt = (timeZone?: string) => {
+    let f = dayFormats.get(timeZone ?? '');
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
+      dayFormats.set(timeZone ?? '', f);
+    }
+    return f.format(at);
+  };
   try {
     return fmt(zone || undefined);
   } catch {
