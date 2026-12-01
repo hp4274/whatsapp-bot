@@ -44,8 +44,15 @@ main() {
         "$data_dir/messages.db" "$data_dir/messages.db.pre-deploy" \
         || echo "WARNING: the database snapshot failed; deploying without one."
     fi
-    echo "Pulling latest git changes..."
-    git pull
+    if [ -n "${DEPLOY_SHA:-}" ]; then
+      # CI's run: the exact commit it tested and built the frontend from.
+      echo "Fetching $DEPLOY_SHA..."
+      git fetch origin master
+      git checkout -B master "$DEPLOY_SHA"
+    else
+      echo "Pulling latest git changes..."
+      git pull
+    fi
   fi
   if [ "$before" = "$(git rev-parse HEAD)" ]; then
     echo "Already up to date at $(git rev-parse --short HEAD): restarting anyway."
@@ -54,19 +61,8 @@ main() {
     git log --oneline "$before"..HEAD | head -20
   fi
 
-  # Dev dependencies are screenshot scripts only; production never loads them. Skipped while the lock file is unchanged.
-  local lock
-  lock=$(git rev-parse HEAD:server/package-lock.json)
-  if [ "$(cat server/node_modules/.lock-tree 2>/dev/null)" != "$lock" ]; then
-    echo "Installing server dependencies from the lock file..."
-    npm --prefix server ci --omit=dev
-    echo "$lock" > server/node_modules/.lock-tree
-  else
-    echo "server/package-lock.json unchanged: keeping server/node_modules."
-  fi
-  # A warning only (docs/OPS.md): a deploy is not held back by an advisory, but it is seen.
-  npm --prefix server audit --omit=dev --audit-level=high \
-    || echo "WARNING: npm audit reports high-severity issues (or could not run). Review them after this deploy."
+  # npm audit runs in CI (.github/workflows/ci.yml), where a high-severity advisory stops the deploy before it starts.
+  server_deps
 
   # The frontend only needs a rebuild when web/ differs from what the current build was made from. Compared with a
   # stamp, not with this run's pull: a run that pulled but died before building must not leave an old build forever.
@@ -78,6 +74,9 @@ main() {
     local kept
     kept=$(mktemp -d)
     cp web/dist/web/browser/*.js "$kept"/ 2>/dev/null || true
+    # The build that works with the code before this deploy, put back if the new code fails to start.
+    rm -rf web/dist.prev
+    cp -a web/dist web/dist.prev 2>/dev/null || true
     if [ -n "${WEB_DIST:-}" ] && [ -d "$WEB_DIST/web/browser" ]; then
       # CI built this exact commit (.github/workflows/ci.yml): building again here took 8+ minutes.
       echo "Using the frontend CI built..."
@@ -97,24 +96,62 @@ main() {
     echo "web/ unchanged: keeping the current build."
   fi
 
+  if restart_and_check; then
+    echo "Production update complete."
+    pm2 status
+    return 0
+  fi
+
+  # The new code did not start: put the last working commit, its dependencies and its frontend back, so the site stays
+  # up. The deploy still fails, so it is seen. A migration the new code ran stays: the snapshot is named below.
+  if [ "${1:-}" != "--rollback" ] && [ "$before" != "$(git rev-parse HEAD)" ]; then
+    echo "Rolling back to $(git rev-parse --short "$before")..." >&2
+    git checkout -B master "$before"
+    server_deps
+    if [ -d web/dist.prev ] && [ "$(cat web/dist/.web-tree 2>/dev/null)" != "$(git rev-parse HEAD:web)" ]; then
+      rm -rf web/dist
+      mv web/dist.prev web/dist
+    fi
+    if restart_and_check; then
+      echo "Rolled back: $(git rev-parse --short HEAD) is running again." >&2
+    else
+      echo "ERROR: the rollback did not start either." >&2
+    fi
+    [ -f "$data_dir/messages.db.pre-deploy" ] \
+      && echo "Database before this deploy: $data_dir/messages.db.pre-deploy (put it back by hand if a migration broke it)." >&2
+  fi
+  pm2 status
+  exit 1
+}
+
+# Dev dependencies are screenshot scripts only; production never loads them. Skipped while the lock file is unchanged.
+server_deps() {
+  local lock
+  lock=$(git rev-parse HEAD:server/package-lock.json)
+  if [ "$(cat server/node_modules/.lock-tree 2>/dev/null)" != "$lock" ]; then
+    echo "Installing server dependencies from the lock file..."
+    npm --prefix server ci --omit=dev
+    echo "$lock" > server/node_modules/.lock-tree
+  else
+    echo "server/package-lock.json unchanged: keeping server/node_modules."
+  fi
+}
+
+# A boot that fails (say, the encryption-key gate) must not read as a finished deploy. And /api/health answers from
+# whatever holds the port: a process older than this restart (pm2 did not restart it, or a stray copy under another
+# user) would pass while the new code never runs, so its start time must be newer than the restart.
+restart_and_check() {
   echo "Restarting application..."
-  local restarted_after
+  local restarted_after port health started
   restarted_after=$(($(date +%s) * 1000))
   # ecosystem.config.cjs holds the restart rules (memory cap, backoff, max restarts).
   pm2 startOrRestart ecosystem.config.cjs
-
-  # A boot that fails (say, the encryption-key gate) must not read as a finished deploy. And /api/health answers from
-  # whatever holds the port: a process older than this restart (pm2 did not restart it, or a stray copy under another
-  # user) would pass while the new code never runs, so its start time must be newer than the restart.
   echo "Waiting for the new code to answer..."
-  local port health started
   port=$(grep -E '^PORT=' .env 2>/dev/null | cut -d= -f2)
   for _ in $(seq 30); do
     health=$(curl -fsS "http://127.0.0.1:${port:-3000}/api/health" 2>/dev/null || true)
     started=$(echo "$health" | grep -o '"startedAt":[0-9]*' | cut -d: -f2)
     if [ -n "$started" ] && [ "$started" -ge "$restarted_after" ]; then
-      echo "Production update complete."
-      pm2 status
       return 0
     fi
     sleep 2
@@ -125,8 +162,7 @@ main() {
   else
     echo "ERROR: the app did not answer /api/health within 60s. Check: pm2 logs $APP_NAME" >&2
   fi
-  pm2 status
-  exit 1
+  return 1
 }
 
 # A function body is parsed whole, so `git pull` replacing this file mid-run is safe.
