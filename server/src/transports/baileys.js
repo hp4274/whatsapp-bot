@@ -1758,7 +1758,7 @@ async function phoneOf(sock, p) {
 
 async function defaultSocketFactory({ authDir, qrTimeoutMs, getMessage, msgRetryCounterCache }) {
     const baileys = await import('@whiskeysockets/baileys');
-    const { makeWASocket, makeCacheableSignalKeyStore, Browsers, fetchLatestBaileysVersion } = baileys;
+    const { makeWASocket, makeCacheableSignalKeyStore, Browsers, fetchLatestWaWebVersion } = baileys;
     fs.mkdirSync(authDir, { recursive: true });
     // WHATSAPP_ENCRYPT_AUTH=1 seals every login file (encryptedAuth.js). With the flag off, Baileys' own reader
     // would take a sealed creds.json for a missing one and start a fresh login: refuse instead (keyGate.js
@@ -1774,13 +1774,14 @@ async function defaultSocketFactory({ authDir, qrTimeoutMs, getMessage, msgRetry
     // keep warnings and errors on the server log, drop the rest.
     const logger = quietLogger();
     // WhatsApp rejects clients on an old protocol version ("Connection Failure"); the
-    // bundled one ages out within weeks. Ask for the current one, fall back to the bundled.
+    // bundled one ages out within weeks. Ask WhatsApp Web itself for the current one, not Baileys' GitHub file: on
+    // 2026-12-01 that file's version was refused with 405 while WhatsApp Web's own connected. Fall back to the bundled.
     // Baileys ignores the abort signal and swallows its own errors (it answers isLatest: false with the bundled
     // version), so the wait is bounded here and a fallback is said in the log: weeks later WhatsApp may refuse it (OPS8).
     let version;
     try {
         const latest = await Promise.race([
-            fetchLatestBaileysVersion(),
+            fetchLatestWaWebVersion(),
             new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 5000).unref?.()),
         ]);
         if (latest?.isLatest === false) quietLogger().warn?.('WhatsApp protocol version: could not fetch the latest, using the bundled one');

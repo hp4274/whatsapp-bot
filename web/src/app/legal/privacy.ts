@@ -17,7 +17,7 @@ import { PageMeta } from '../landing/page-meta';
 export class Privacy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
-  protected readonly email = 'connection@zarklyx.com';
+  protected readonly email = 'info@wuzie.in';
   protected readonly updated = '2026-11-30';
 
   constructor() {
