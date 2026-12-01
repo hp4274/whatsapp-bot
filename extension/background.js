@@ -25,14 +25,6 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply({ id: sender.tab?.id ?? null });
         return false;
     }
-    if (msg?.type === 'hardReload') {
-        // A hard refresh (Ctrl+Shift+R) of the WhatsApp tab that asked, before each button message (content.js):
-        // content scripts cannot bypass the cache themselves. Answered first: the reload ends the asking page.
-        const tabId = sender.tab?.id;
-        reply({ ok: tabId != null });
-        if (tabId != null) chrome.tabs.reload(tabId, { bypassCache: true }).catch(() => {});
-        return false;
-    }
     return false;
 });
 

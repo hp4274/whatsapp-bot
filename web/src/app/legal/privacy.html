@@ -1,4 +1,7 @@
-<!-- The privacy policy: the ink header panel, then the policy in the blog's reading column. -->
+<!--
+  The privacy policy: the blog's ink header panel (unchanged), a three-promise summary strip, then the policy in
+  numbered sections beside a sticky list of them.
+-->
 <a class="skip-to-content" href="#main" (click)="skip($event)">Skip to content</a>
 
 <app-landing-nav [inPage]="false" />
@@ -16,70 +19,132 @@
       </div>
     </header>
 
-    <div class="wrap narrow prose">
-      <p>
-        Wuzie lets businesses send WhatsApp messages, campaigns and automatic replies from their own WhatsApp number.
-        This policy covers the website, the dashboard and the Wuzie Sender Chrome extension. We do not sell personal
-        data and we do not use it for advertising.
-      </p>
+    <div class="wrap body">
+      <section class="glance" aria-label="In short" reveal="children">
+        @for (p of promises; track p.title) {
+          <div class="promise">
+            <span class="badge"><i class="ti {{ p.icon }}" aria-hidden="true"></i></span>
+            <h2>{{ p.title }}</h2>
+            <p>{{ p.text }}</p>
+          </div>
+        }
+      </section>
 
-      <h2>What we collect</h2>
-      <ul>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your account:</strong> your name, business name, email address, phone number and password (stored only as a hash).</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your contacts:</strong> the names, phone numbers and other columns you upload or type in, so messages can go to them.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your messages:</strong> the messages, templates and files you send, the replies your customers send back, and each message's delivery and read status.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Your WhatsApp link:</strong> when you link a number, the session that keeps it signed in is stored encrypted on our server.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Plan and payments:</strong> your plan, its dates and the payments you record with us. We do not take or store card details.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span><strong>Enquiries:</strong> what you write in the contact form on our website.</span></li>
-      </ul>
+      <div class="layout">
+        <nav class="toc" aria-label="On this page">
+          <p class="toc-title">On this page</p>
+          <ol>
+            @for (s of sections; track s.id; let i = $index) {
+              <li>
+                <a
+                  [href]="'#' + s.id"
+                  [class.on]="active() === s.id"
+                  [attr.aria-current]="active() === s.id ? 'location' : null"
+                  (click)="go($event, s.id)"
+                >
+                  <span class="num">{{ i + 1 }}</span>{{ s.title }}
+                </a>
+              </li>
+            }
+          </ol>
+        </nav>
 
-      <h2>The Chrome extension</h2>
-      <p>
-        Wuzie Sender works only on WhatsApp Web and on Wuzie. It keeps your sign-in token and the send in progress
-        in your browser's storage, sends the messages you chose through your own WhatsApp Web tab, and reports each
-        result to your Wuzie account so it shows in your history. It does not read your other chats, and it does not
-        run on any other website.
-      </p>
+        <div class="policy">
+          <p class="intro">
+            Wuzie lets businesses send WhatsApp messages, campaigns and automatic replies from their own WhatsApp
+            number. This policy covers the website, the dashboard and the Wuzie Sender Chrome extension.
+          </p>
 
-      <h2>How we use it</h2>
-      <ul>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span>To send your messages and campaigns, and to show you their results.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span>To answer customers automatically when you turn on automatic replies.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span>To keep your number safe: pacing sends, counting against your plan and warning you about problems.</span></li>
-        <li><i class="ti ti-check" aria-hidden="true"></i><span>To email you about your account, and to reply when you contact us.</span></li>
-      </ul>
+          <section id="collect" tabindex="-1" aria-labelledby="collect-title">
+            <h2 id="collect-title"><span class="num">1</span>What we collect</h2>
+            <div class="cards" reveal="children">
+              @for (c of collected; track c.title) {
+                <div class="card">
+                  <i class="ti {{ c.icon }}" aria-hidden="true"></i>
+                  <h3>{{ c.title }}</h3>
+                  <p>{{ c.text }}</p>
+                </div>
+              }
+            </div>
+          </section>
 
-      <h2>Who we share it with</h2>
-      <p>
-        Messages go through WhatsApp, run by Meta, under its own terms. If you ask for message variations, the
-        message text is sent to the AI provider we use for that, only to write the variations. Emails go out through
-        our email provider. Apart from these, we share data only when the law requires it.
-      </p>
+          <section id="extension" tabindex="-1" aria-labelledby="extension-title">
+            <h2 id="extension-title"><span class="num">2</span>The Chrome extension</h2>
+            <div class="callout" reveal>
+              <i class="ti ti-puzzle" aria-hidden="true"></i>
+              <p>
+                Wuzie Sender works only on WhatsApp Web and on Wuzie. It keeps your sign-in token and the send in
+                progress in your browser's storage, sends the messages you chose through your own WhatsApp Web tab,
+                and reports each result to your Wuzie account so it shows in your history. It does not read your
+                other chats, and it does not run on any other website.
+              </p>
+            </div>
+          </section>
 
-      <h2>How long we keep it</h2>
-      <p>
-        We keep your data while your account is open. You can delete contacts, files and campaigns yourself at any
-        time, and finished campaigns can be cleared automatically after a number of days you choose. When you close
-        your account, we delete its data, apart from records the law asks us to keep.
-      </p>
+          <section id="use" tabindex="-1" aria-labelledby="use-title">
+            <h2 id="use-title"><span class="num">3</span>How we use it</h2>
+            <ul class="checks">
+              @for (u of uses; track u) {
+                <li><i class="ti ti-check" aria-hidden="true"></i>{{ u }}</li>
+              }
+            </ul>
+          </section>
 
-      <h2>Your choices</h2>
-      <p>
-        You can see, change, download or delete your data, or close your account, by writing to us. Your customers
-        can ask you, or us, to stop messaging them, and we will help you honour that.
-      </p>
+          <section id="share" tabindex="-1" aria-labelledby="share-title">
+            <h2 id="share-title"><span class="num">4</span>Who we share it with</h2>
+            <ul class="rows" reveal="children">
+              @for (p of partners; track p.title) {
+                <li>
+                  <span class="badge"><i class="ti {{ p.icon }}" aria-hidden="true"></i></span>
+                  <div>
+                    <h3>{{ p.title }}</h3>
+                    <p>{{ p.text }}</p>
+                  </div>
+                </li>
+              }
+            </ul>
+            <p>Apart from these, we share data only when the law requires it.</p>
+          </section>
 
-      <h2>Security</h2>
-      <p>
-        Data travels over HTTPS, passwords are hashed, and WhatsApp sessions and keys are encrypted on our server.
-        Access is limited to the people who run the service.
-      </p>
+          <section id="keep" tabindex="-1" aria-labelledby="keep-title">
+            <h2 id="keep-title"><span class="num">5</span>How long we keep it</h2>
+            <p>
+              We keep your data while your account is open. You can delete contacts, files and campaigns yourself at
+              any time, and finished campaigns can be cleared automatically after a number of days you choose. When
+              you close your account, we delete its data, apart from records the law asks us to keep.
+            </p>
+          </section>
 
-      <h2>Contact</h2>
-      <p>
-        Questions or requests about your data: <a [href]="'mailto:' + email">{{ email }}</a>. If we change this
-        policy, we will update the date at the top of this page.
-      </p>
+          <section id="choices" tabindex="-1" aria-labelledby="choices-title">
+            <h2 id="choices-title"><span class="num">6</span>Your choices</h2>
+            <p>
+              You can see, change, download or delete your data, or close your account, by writing to us. Your
+              customers can ask you, or us, to stop messaging them, and we will help you honour that.
+            </p>
+          </section>
+
+          <section id="security" tabindex="-1" aria-labelledby="security-title">
+            <h2 id="security-title"><span class="num">7</span>Security</h2>
+            <p>
+              Data travels over HTTPS, passwords are hashed, and WhatsApp sessions and keys are encrypted on our
+              server. Access is limited to the people who run the service.
+            </p>
+          </section>
+
+          <section id="contact" tabindex="-1" aria-labelledby="contact-title">
+            <h2 id="contact-title"><span class="num">8</span>Contact</h2>
+            <div class="contact" reveal>
+              <div>
+                <p class="contact-lead">Questions or requests about your data?</p>
+                <p>We reply by email. If this policy changes, the date at the top of this page changes with it.</p>
+              </div>
+              <a class="btn go" [href]="'mailto:' + email">
+                <i class="ti ti-mail" aria-hidden="true"></i>{{ email }}
+              </a>
+            </div>
+          </section>
+        </div>
+      </div>
     </div>
   </article>
 </main>

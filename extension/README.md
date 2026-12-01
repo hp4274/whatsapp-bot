@@ -60,8 +60,8 @@ localhost entries from the manifest, so no local page is ever trusted as the das
   list looked like "the first goes, the rest are refused": it was only ever the own number refused.
   Their chat opens as usual, "typing…" shows for a random 3 to 9 s (`TYPING_MS`; a fixed wait reads as automation),
   then page.js sends. The person is counted only after those waits, so a reload during them redoes the person. wa-js
-  gets up to 90 s to be ready on a page; if it is not, the page gets a hard refresh (`hardReload` in `background.js`,
-  `chrome.tabs.reload` with `bypassCache`), and after 3 fresh pages the send pauses (Resume on the bar). A refusal is
+  gets up to 90 s to be ready on a page; if it is not, the send pauses (no automatic refresh): refresh WhatsApp Web,
+  then Resume on the bar. A refusal is
   recorded as FAILED with WhatsApp's reason.
   The shapes other libraries use to get past refusals (a `<quality_control source_type="third_party">` biz node, hosted
   privacy-mode attributes) dress the message up as a Meta-hosted business's: an evasion trick, deliberately not used.

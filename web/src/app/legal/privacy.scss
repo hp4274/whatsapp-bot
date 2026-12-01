@@ -1,0 +1,321 @@
+// The policy body: a three-promise strip, then numbered sections beside a sticky list of them. The ink header and
+// the shared kit (tokens, .wrap, .btn) come from blog.scss.
+
+.body {
+  max-width: calc(1120px + 2 * var(--gutter));
+  padding-top: clamp(32px, 5vw, 56px);
+  padding-bottom: clamp(56px, 8vw, 96px);
+}
+
+h2,
+h3 {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-size: 22px;
+}
+
+// In short: the three promises, as cards that lift the strip off the header.
+.glance {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+
+  @media (max-width: 760px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.promise {
+  display: grid;
+  gap: 10px;
+  padding: 24px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+
+  h2 {
+    font-size: 19px;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    color: var(--text-muted);
+    line-height: 1.55;
+  }
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: clamp(32px, 5vw, 72px);
+  margin-top: clamp(48px, 6vw, 80px);
+
+  @media (max-width: 960px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+// The side list stays in view while reading; on narrow screens it is not needed (sections follow each other).
+.toc {
+  position: sticky;
+  top: 104px;
+  align-self: start;
+
+  @media (max-width: 960px) {
+    display: none;
+  }
+
+  ol {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 15px;
+    text-decoration: none;
+    transition:
+      background var(--transition-fast),
+      color var(--transition-fast);
+
+    &:hover {
+      color: var(--text-strong);
+      background: var(--surface-alt);
+    }
+
+    &.on {
+      color: var(--primary-text);
+      background: var(--primary-soft);
+      font-weight: 500;
+    }
+
+    &.on .num {
+      color: var(--on-primary);
+      background: var(--primary);
+    }
+  }
+}
+
+.toc-title {
+  margin-bottom: 12px;
+  padding-left: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.num {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.policy {
+  max-width: 760px;
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--text-color);
+
+  section {
+    // Clear of the floating nav when jumped to from the side list.
+    scroll-margin-top: 104px;
+    padding-top: clamp(40px, 5vw, 56px);
+    outline: none;
+  }
+
+  section > h2 {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 20px;
+    font-size: clamp(24px, 2.4vw, 30px);
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+
+    .num {
+      width: 32px;
+      height: 32px;
+      background: var(--primary-soft);
+      color: var(--primary-text);
+      font-size: 14px;
+    }
+  }
+
+  section > p + p,
+  .rows + p {
+    margin-top: 16px;
+  }
+}
+
+.intro {
+  font-size: clamp(18px, 1.5vw, 20px);
+  line-height: 1.6;
+  color: var(--text-strong);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  padding: 20px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+
+  &:hover {
+    border-color: var(--border-hover);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ti {
+    color: var(--primary-text);
+    font-size: 24px;
+  }
+
+  h3 {
+    margin: 10px 0 4px;
+    font-size: 17px;
+  }
+
+  p {
+    color: var(--text-muted);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+}
+
+.callout {
+  display: flex;
+  gap: 16px;
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: var(--primary-tint);
+
+  .ti {
+    flex: none;
+    margin-top: 4px;
+    color: var(--primary-text);
+    font-size: 24px;
+  }
+}
+
+.checks {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    gap: 12px;
+  }
+
+  .ti {
+    flex: none;
+    margin-top: 5px;
+    color: var(--primary-text);
+    font-size: 19px;
+  }
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 20px;
+  }
+
+  li + li {
+    border-top: 1px solid var(--border-color);
+  }
+
+  h3 {
+    font-size: 17px;
+  }
+
+  p {
+    color: var(--text-muted);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+}
+
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: clamp(24px, 3vw, 32px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+
+  p {
+    color: var(--text-muted);
+    font-size: 15px;
+  }
+
+  .contact-lead {
+    color: var(--text-strong);
+    font-size: 19px;
+    font-weight: 500;
+  }
+
+  .btn .ti {
+    margin-right: 8px;
+  }
+}

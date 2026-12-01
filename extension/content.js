@@ -157,9 +157,7 @@ async function step() {
     // /send?phone=… to / as soon as the chat opens, and reading it sent the script round in circles, drafting forever.
     const mine = job.current?.phone === contact.phone ? job.current : null;
     const arrived = Boolean(mine?.loading);
-    // Back from the hard refresh this person's buttons asked for (below) because wa-js did not come up: try again here.
-    const refreshed = Boolean(mine?.refreshed);
-    trace(`Person ${job.index + 1} of ${job.contacts.length}: +${contact.phone}`, { arrived, refreshed, url: location.href });
+    trace(`Person ${job.index + 1} of ${job.contacts.length}: +${contact.phone}`, { arrived, url: location.href });
     // Buttons, a list or a carousel go as WhatsApp's own through page.js (wa-js) once it is up on this page: 90 s, as
     // after a reload it all loads from the network. Never the typed menu instead (the user's choice).
     const native = Boolean(contact.native)
@@ -167,53 +165,43 @@ async function step() {
     if (arrived) {
         job = await patchJob(job.id, (j) => ({ current: { ...j.current, loading: false } }));
     } else {
-        if (!refreshed) {
-            // The gap between messages, counted from the last send even across a reload.
-            while (Date.now() < job.nextAt) {
-                await sleep(1000);
-                job = await readJob();
-                if (job?.state !== 'running') return;
+        // The gap between messages, counted from the last send even across a reload.
+        while (Date.now() < job.nextAt) {
+            await sleep(1000);
+            job = await readJob();
+            if (job?.state !== 'running') return;
+        }
+        // A dashboard campaign's text comes written by the server; a CSV send's is written here.
+        // Message variants (job.texts) take turns at random.
+        const texts = job.texts ?? [job.text];
+        const draft = contact.text ?? wuzie.personalize(texts[Math.floor(Math.random() * texts.length)], contact.context);
+        job = await patchJob(job.id, () => ({ current: { phone: contact.phone, text: draft } }));
+        // The campaign's report shows this person as Sending while their chat opens. Its answer is the campaign's
+        // status: Stop pressed on the website during the gap ends the send here, before this person (EXT2).
+        if (job.campaignId != null && contact.messageId) {
+            const res = await chrome.runtime.sendMessage({
+                type: 'report', results: [{ messageId: contact.messageId, status: 'SENDING' }],
+                campaignId: job.campaignId, channelId: job.channelId ?? null,
+            }).catch(() => null);
+            if (res?.ok && res.status && res.status !== 'running') {
+                await patchJob(job.id, () => ({ state: 'stopped', error: res.reason || 'Stopped on the Wuzie website.' }));
+                return;
             }
-            // A dashboard campaign's text comes written by the server; a CSV send's is written here.
-            // Message variants (job.texts) take turns at random.
-            const texts = job.texts ?? [job.text];
-            const text = contact.text ?? wuzie.personalize(texts[Math.floor(Math.random() * texts.length)], contact.context);
-            job = await patchJob(job.id, () => ({ current: { phone: contact.phone, text } }));
-            // The campaign's report shows this person as Sending while their chat opens. Its answer is the campaign's
-            // status: Stop pressed on the website during the gap ends the send here, before this person (EXT2).
-            if (job.campaignId != null && contact.messageId) {
-                const res = await chrome.runtime.sendMessage({
-                    type: 'report', results: [{ messageId: contact.messageId, status: 'SENDING' }],
-                    campaignId: job.campaignId, channelId: job.channelId ?? null,
-                }).catch(() => null);
-                if (res?.ok && res.status && res.status !== 'running') {
-                    await patchJob(job.id, () => ({ state: 'stopped', error: res.reason || 'Stopped on the Wuzie website.' }));
-                    return;
-                }
-                // They opted out since the send started: Wuzie cancelled their row, so they are left out.
-                if (res?.ok && res.skipped?.includes(contact.messageId)) {
-                    trace('Skipped: they opted out');
-                    await patchJob(job.id, (j) => ({ index: j.index + 1, current: null }));
-                    return void setTimeout(tick, 0);
-                }
+            // They opted out since the send started: Wuzie cancelled their row, so they are left out.
+            if (res?.ok && res.skipped?.includes(contact.messageId)) {
+                trace('Skipped: they opted out');
+                await patchJob(job.id, (j) => ({ index: j.index + 1, current: null }));
+                return void setTimeout(tick, 0);
             }
         }
         if (contact.native && !native) {
-            // wa-js did not come up on this page: a hard refresh, and the fresh page carries on above (`refreshed`).
-            // After 3 fresh pages without it, the send pauses rather than type the menu.
-            const tries = refreshed ? (mine.tries ?? 0) + 1 : 0;
-            if (tries >= 3) {
-                await patchJob(job.id, (j) => ({
-                    state: 'paused', current: { ...j.current, tries: 0 },
-                    error: 'WhatsApp Web did not load the buttons after 3 refreshes. Try again later, then press Resume.',
-                }));
-                return;
-            }
-            trace(`Buttons did not load: hard-refreshing WhatsApp Web (${tries + 1} of 3)`);
-            await patchJob(job.id, (j) => ({ current: { ...j.current, refreshed: true, tries } }));
-            const res = await chrome.runtime.sendMessage({ type: 'hardReload' }).catch(() => null);
-            if (!res?.ok) location.reload();
-            return; // the page reloads; this script runs again there
+            // wa-js did not come up on this page: the send pauses (no automatic refresh, the user's choice), never the
+            // typed menu instead. Resume after refreshing WhatsApp Web carries on with this person.
+            await patchJob(job.id, () => ({
+                state: 'paused',
+                error: 'WhatsApp Web did not load the buttons. Refresh WhatsApp Web, then press Resume.',
+            }));
+            return;
         }
         const { text } = job.current;
         // With an attachment the text goes in its caption instead of the message box; page.js sends a native one.
