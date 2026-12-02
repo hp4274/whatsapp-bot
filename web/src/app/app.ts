@@ -216,10 +216,9 @@ export class App {
       window.addEventListener('message', (event) => {
         const mode = event.data?.type === 'wuzie:theme' ? event.data.mode : null;
         if (event.source !== window.parent || (mode !== 'light' && mode !== 'dark')) return;
-        // From the popup's theme button: the same wave as here, from that button (x/y in this frame, so above it).
-        const { x, y } = event.data;
-        const from = Number.isFinite(x) && Number.isFinite(y) ? new MouseEvent('click', { clientX: x, clientY: y }) : undefined;
-        this.store.setTheme(mode, from);
+        // Switched at once, never the wave: a view transition in this frame (inside the extension's frame inside
+        // WhatsApp Web) crashed it. The popup's bars fade along.
+        this.store.setTheme(mode);
       });
       // Which page is showing, so the popup marks its tab (Send goes straight to the campaign's report).
       this.router.events

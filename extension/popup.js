@@ -66,7 +66,10 @@ $('app').addEventListener('load', () => {
 
 // ------------------------------------------------------------------- theme --
 // Light or dark for this popup and the dashboard in its frame (web/src/app/app.ts listens for wuzie:theme).
-let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+// Until the theme button is used: Chrome's own light or dark, read by content.js (this frame's media query follows
+// WhatsApp Web's theme instead).
+let theme = new URLSearchParams(location.search).get('scheme')
+    ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 /**
  * From the theme button it is the dashboard's wave (web/src/app/core/store.ts applyTheme): the new theme grows as a
  * circle from the button. With the dashboard framed, the wave runs in the frame, from this button: Chrome draws a

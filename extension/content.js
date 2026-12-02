@@ -476,7 +476,8 @@ const MOTION = {
 };
 const AWAY = 'translateX(28px)';
 const panel = document.createElement('iframe');
-panel.src = chrome.runtime.getURL('popup.html');
+// Chrome's light or dark: a frame's own prefers-color-scheme follows WhatsApp Web's theme instead (popup.js).
+panel.src = chrome.runtime.getURL(`popup.html?scheme=${matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'}`);
 panel.title = 'Wuzie Sender';
 panel.allow = 'local-network-access; local-network; loopback-network; clipboard-write';
 // Wide enough (past 1000 px on a 1366 px screen) for the dashboard's two-column wizard: form beside the phone preview.
