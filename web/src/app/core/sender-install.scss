@@ -1,0 +1,12 @@
+@use '../school/school-shared' as s;
+
+@include s.keyframes;
+@include s.enter;
+@include s.card;
+@include s.empty;
+
+:host { display: block; max-width: 640px; margin: var(--space-xl) auto 0; }
+
+.s-empty h1 { margin: 0; font-size: 20px; font-weight: 500; color: var(--text-strong); }
+
+.acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: var(--space-lg); }

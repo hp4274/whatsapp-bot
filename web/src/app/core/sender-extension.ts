@@ -42,15 +42,17 @@ const olderThan = (version: string, min: string): boolean => {
  * extension's id, and the answer comes back the same way.
  */
 /**
- * "New campaign" with the extension installed opens WhatsApp Web with its panel instead of the wizard.
- * Edit, duplicate, a template or picked contacts (query params or navigation state) still open the wizard.
+ * Campaigns are made in Wuzie Sender only: on the dashboard, "New campaign" without it (or with an old one) lands on
+ * its install page, and with it opens WhatsApp Web with its panel instead of the wizard.
+ * Edit, duplicate, a template or picked contacts (query params or navigation state) still open the wizard there,
+ * which then sends through the extension.
  */
 export const senderGuard: CanActivateFn = (route) => {
   const extension = inject(SenderExtension);
   const router = inject(Router);
-  if (EMBEDDED || !extension.installed() || Object.keys(route.queryParams).length || router.currentNavigation()?.extras.state) {
-    return true;
-  }
+  if (EMBEDDED) return true;
+  if (!extension.installed() || extension.outdated()) return router.parseUrl('/get-sender');
+  if (Object.keys(route.queryParams).length || router.currentNavigation()?.extras.state) return true;
   extension.openPanel(inject(Auth).token());
   // Typed or reloaded /campaign has no page to stay on.
   return router.navigated ? false : router.parseUrl('/campaigns');

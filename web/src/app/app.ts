@@ -22,7 +22,7 @@ import { ConnectGate } from './core/connect-gate';
 import { LinkPopup } from './core/link-popup';
 import { ConfirmDialog } from './core/confirm-dialog';
 import { SendIsland } from './core/send-island';
-import { EMBEDDED, MIN_SENDER_VERSION, SENDER_STORE_URL, SenderExtension } from './core/sender-extension';
+import { EMBEDDED } from './core/sender-extension';
 import { AdminNotifications } from './admin/admin-notifications';
 import { AdminWaiting } from './admin/admin-waiting';
 import { type AdminSection, sectionOfUrl } from './admin/admin-sections';
@@ -300,30 +300,6 @@ export class App {
 
   /** Shown inside the Wuzie Sender panel on WhatsApp Web: the page without the shell. */
   protected readonly embedded = EMBEDDED;
-
-  private readonly sender = inject(SenderExtension);
-  protected readonly senderStoreUrl = SENDER_STORE_URL;
-  /**
-   * After sign-in, a business on a computer without Wuzie Sender (or with an old one) is asked to get it from the
-   * Chrome Web Store. Not on a phone (no extensions there), nor in the super admin's platform view.
-   */
-  protected readonly senderPrompt = computed(() => {
-    if (EMBEDDED || !this.auth.tenant() || this.platformView() || /Mobi|Android/i.test(navigator.userAgent)) return null;
-    if (!this.sender.installed()) {
-      return { update: false, text: 'Add Wuzie Sender to Chrome to send campaigns from WhatsApp Web on this computer.' };
-    }
-    if (this.sender.outdated()) {
-      return {
-        update: true,
-        text: `Your Wuzie Sender is ${this.sender.version}; ${MIN_SENDER_VERSION} is out. Remove the old one in `
-          + 'chrome://extensions and add it again from the Chrome Web Store.',
-      };
-    }
-    return null;
-  });
-  protected reloadPage(): void {
-    location.reload();
-  }
 
   /** The landing page and the sign-in screen are full-bleed: no sidebar, no content panel. */
   protected readonly bare = toSignal(

@@ -61,6 +61,12 @@ export const routes: Routes = [
     loadComponent: () => import('./contacts/contacts').then((m) => m.ContactsView),
   },
   {
+    path: 'get-sender',
+    title: 'Wuzie Sender - Wuzie',
+    canActivate: [authGuard],
+    loadComponent: () => import('./core/sender-install').then((m) => m.SenderInstallView),
+  },
+  {
     path: 'campaign',
     title: 'Messaging & Campaign - Wuzie',
     canActivate: [authGuard, senderGuard],

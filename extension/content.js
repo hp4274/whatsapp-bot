@@ -425,6 +425,7 @@ async function pressSend(box, button) {
 let overlay = null;
 
 function renderOverlay(job) {
+    renderDot(job);
     if (!job) {
         overlay?.remove();
         overlay = null;
@@ -491,7 +492,32 @@ handle.innerHTML = `<img src="${chrome.runtime.getURL('logo.svg')}" alt="" style
 handle.style.cssText = 'position:fixed;right:0;top:50%;z-index:99998;display:grid;place-items:center;width:38px;height:46px;'
     + 'border:0;border-radius:12px 0 0 12px;background:#fff;box-shadow:-4px 0 16px rgba(0,0,0,.2);cursor:pointer';
 handle.addEventListener('click', () => chrome.storage.local.set({ panelOpen: true }));
+// The send's state on the closed tab (sending goes on with the panel closed): green blinking while sending, red when
+// it stopped on a problem, blue once done. The white ring keeps it apart from the orange logo.
+const dot = document.createElement('span');
+dot.style.cssText = 'position:absolute;top:5px;left:5px;width:10px;height:10px;border-radius:50%;'
+    + 'box-shadow:0 0 0 2px #fff;display:none';
+handle.append(dot);
+let blink = null;
 document.body.append(panel, handle);
+
+function renderDot(job) {
+    const tone = !job ? null
+        : job.state === 'running' ? 'running'
+            : job.state === 'paused' || job.error ? 'problem'
+                : job.state === 'done' ? 'done' : null;
+    dot.style.display = tone ? 'block' : 'none';
+    dot.style.background = { running: '#22c55e', problem: '#ef4444', done: '#3b82f6' }[tone] ?? '';
+    const say = { running: 'sending', problem: 'needs a look', done: 'finished' }[tone];
+    handle.title = `Open Wuzie Sender${say ? ` (${say})` : ''}`;
+    handle.setAttribute('aria-label', handle.title);
+    if (tone === 'running' && !blink && !STILL) {
+        blink = dot.animate([{ opacity: 1 }, { opacity: 0.25 }], { duration: 800, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+    } else if (tone !== 'running' && blink) {
+        blink.cancel();
+        blink = null;
+    }
+}
 
 /** `animate` false on page load, so a reload while sending does not replay the opening. */
 function renderPanel(open, animate) {
