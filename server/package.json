@@ -26,7 +26,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "puppeteer-core": "^24.38.0"
+    "puppeteer-core": "^25.19.0"
   },
   "overrides": {
     "@anthropic-ai/sdk": {
