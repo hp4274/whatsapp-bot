@@ -26,12 +26,11 @@ import {
   PlanRow,
   UsageBucket,
   UsageSummary,
-  zeroCapLabel,
 } from './ops-api';
 import { serviceMeta } from './service-meta';
 
 /** Which ops page the route renders; one component serves all five. */
-type PageKind = 'plans' | 'usage' | 'health' | 'audit' | 'channels';
+type PageKind = 'plans' | 'usage' | 'health' | 'audit';
 type Range = 'today' | 'd7' | 'd30';
 /** The audit page's two views: what people changed, and what the server logged (`?view=logs`). */
 type AuditTab = 'activity' | 'logs';
@@ -41,7 +40,7 @@ type AuditTab = 'activity' | 'logs';
  * campaign sends, and health-detail reads every number: once per few seconds is live enough and cheap.
  */
 const LIVE_MIN_GAP_MS = 5000;
-/** Rows per page on the plans, usage, health and channels lists. */
+/** Rows per page on the plans, usage and health lists. */
 const PAGE_SIZE = 20;
 /** Safety-net reload for anything the feed does not carry (a clock-driven change such as a sending window opening). */
 const FALLBACK_POLL_MS = 90_000;
@@ -66,11 +65,6 @@ const COPY: Record<PageKind, { title: string; lede: string; icon: string }> = {
     title: 'Audit logs',
     lede: 'Every change made on the platform in plain words, newest first, with the backend record behind it.',
     icon: 'list-search',
-  },
-  channels: {
-    title: 'Channels',
-    lede: "Every WhatsApp number on the platform, its transport and today's sending budget.",
-    icon: 'device-mobile',
   },
 };
 
@@ -139,7 +133,7 @@ function meters(p: PlanRow) {
 
 /**
  * Read-only platform pages for the super admin: plans, usage, health,
- * audit logs and channels.
+ * and audit logs.
  *
  * The pages follow the super admin's live feed (`AdminFeed`): a change to
  * usage, numbers, businesses or campaigns reloads the page shown, at most
@@ -185,7 +179,6 @@ export class AdminOpsView {
   protected readonly range = signal<Range>('d7');
   protected readonly channels = signal<ChannelDetail[]>([]);
   protected readonly problemsOnly = signal(false);
-  protected readonly provider = signal('');
   protected readonly updatedAt = signal('');
   /** Last daily backup, shown on the health page; null until one has run. */
   protected readonly backup = signal<BackupStatus | null>(null);
@@ -287,7 +280,7 @@ export class AdminOpsView {
     return u.days.map((_, i) => u.tenants.reduce((n, t) => n + t.dailyFailed[i], 0));
   });
 
-  // ---- health / channels ----
+  // ---- health ----
   protected readonly healthCounts = computed(() => {
     const c = this.channels();
     const of = (s: string) => c.filter((x) => x.severity === s).length;
@@ -306,28 +299,11 @@ export class AdminOpsView {
       ? this.channels().filter((c) => c.severity === 'bad' || c.severity === 'warn')
       : this.channels(),
   );
-  protected readonly providers = computed(() =>
-    [...new Set(this.channels().map((c) => c.provider))].sort(),
-  );
-  protected readonly shownChannels = computed(() => {
-    const p = this.provider();
-    return this.match(
-      this.channels(),
-      (c) => `${c.displayName} ${c.tenantName} ${c.phoneNumber} ${c.account}`,
-    )
-      .filter((c) => !p || c.provider === p)
-      .sort((a, b) => a.tenantName.localeCompare(b.tenantName) || a.id - b.id);
-  });
-
-  /** The health or the channels list, whichever page this is. */
-  protected readonly numbers = computed(() =>
-    this.kind() === 'health' ? this.shownHealth() : this.shownChannels(),
-  );
-  /** Back to the first page whenever the page kind, the search, the transport or "Problems only" changes. */
+  protected readonly numbers = this.shownHealth;
+  /** Back to the first page whenever the page kind, the search or "Problems only" changes. */
   protected readonly numbersPage = linkedSignal(() => {
     this.kind();
     this.filter();
-    this.provider();
     this.problemsOnly();
     return 0;
   });
@@ -436,9 +412,6 @@ export class AdminOpsView {
     this.filter.set((e.target as HTMLInputElement).value);
   }
 
-  protected setProvider(e: Event) {
-    this.provider.set((e.target as HTMLSelectElement).value);
-  }
 
   private match<T>(rows: T[], text: (row: T) => string): T[] {
     const q = this.filter().trim().toLowerCase();
@@ -486,11 +459,6 @@ export class AdminOpsView {
     return (n / this.maxWindow()) * 100;
   }
 
-  protected readonly zeroCap = zeroCapLabel;
-
-  protected quotaPct(c: ChannelDetail): number {
-    return c.quota.limit ? Math.min(100, Math.round((c.quota.used / c.quota.limit) * 100)) : 0;
-  }
 
   /** "12.4 MB": backup size on the health page. */
   protected size(bytes: number | undefined): string {

@@ -17,6 +17,7 @@ import { Pager, pageOf } from '../core/pager';
 import { AdminFeed } from './admin-feed';
 import { CampaignsOpsApi, type AiSettings, type CampaignFilter, type OpsCampaign } from './campaigns-ops-api';
 import { sentenceCase } from './text';
+import type { ExtensionPace } from '../core/api';
 
 /** The destructive action waiting on the confirm dialog. */
 type Pending = { readonly kind: 'stop-all' } | { readonly kind: 'cancel'; readonly row: OpsCampaign };
@@ -118,6 +119,9 @@ export class CampaignsOps {
   });
   private readonly askModels = new Subject<void>();
   /** Saved AI settings; null until loaded. */
+  /** Wuzie Sender's speed on WhatsApp Web, edited in place; null until it loads. */
+  protected readonly pace = signal<ExtensionPace | null>(null);
+  protected readonly paceSaving = signal(false);
   protected readonly ai = signal<AiSettings | null>(null);
   protected readonly aiProvider = signal('anthropic');
   /** A new key being typed: the saved one is never sent to the browser. */
@@ -165,6 +169,13 @@ export class CampaignsOps {
         if (list.length && !list.includes(this.aiModel())) {
           this.aiModel.set(list.includes('claude-opus-5-5') ? 'claude-opus-5-5' : list[0]);
         }
+      });
+    this.api
+      .extensionPace()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (p) => this.pace.set(p),
+        error: (err: Error) => this.notice.set({ tone: 'bad', text: `Could not load the WhatsApp Web speed: ${err.message}` }),
       });
     this.api
       .aiSettings()
@@ -257,6 +268,32 @@ export class CampaignsOps {
       { enabled },
       enabled ? 'Make variations is shown to every business.' : 'Make variations is hidden from every business.',
     );
+  }
+
+  protected setPace(key: keyof ExtensionPace, e: Event): void {
+    const n = Math.round(Number((e.target as HTMLInputElement).value));
+    this.pace.update((p) => p && { ...p, [key]: n });
+  }
+
+  protected savePace(): void {
+    const pace = this.pace();
+    if (!pace) return;
+    this.paceSaving.set(true);
+    this.notice.set(null);
+    this.api
+      .saveExtensionPace(pace)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (p) => {
+          this.paceSaving.set(false);
+          this.pace.set(p);
+          this.notice.set({ tone: 'ok', text: 'WhatsApp Web speed saved: campaigns started from now on use it.' });
+        },
+        error: (err: Error) => {
+          this.paceSaving.set(false);
+          this.notice.set({ tone: 'bad', text: err.message });
+        },
+      });
   }
 
   protected removeAiKey(): void {

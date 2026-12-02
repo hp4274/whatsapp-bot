@@ -190,13 +190,12 @@
           <strong>Add Wuzie Sender to Chrome</strong>
         </p>
         <ol>
-          <li><a [href]="downloadUrl" download>Download Wuzie Sender</a> and unzip it.</li>
-          <li>Open <code>chrome://extensions</code>, switch on <em>Developer mode</em>, and choose <em>Load unpacked</em> with the unzipped folder.</li>
+          <li>Open <a [href]="storeUrl" target="_blank" rel="noopener">Wuzie Sender on the Chrome Web Store</a> and press <em>Add to Chrome</em>.</li>
           <li>Reload this page. Send opens here once Chrome has it.</li>
         </ol>
         <div class="install-acts">
-          <a class="btn primary sm" [href]="downloadUrl" download>
-            <i class="ti ti-download" aria-hidden="true"></i> Download
+          <a class="btn primary sm" [href]="storeUrl" target="_blank" rel="noopener">
+            <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
           </a>
           <button type="button" class="btn sm" (click)="reload()">
             <i class="ti ti-refresh" aria-hidden="true"></i> I've added it
@@ -207,8 +206,8 @@
       <p class="muted web-note">
         <i class="ti ti-device-laptop" aria-hidden="true"></i>
         <span>
-          Sends now, from the WhatsApp Web tab on this computer, with a random gap between messages that grows
-          with the list (10 to 90 s). Keep the tab open: closing it pauses the send, and it carries on when you
+          Sends now, from the WhatsApp Web tab on this computer, with a random gap between messages and a few
+          minutes' break now and then. Keep the tab open: closing it pauses the send, and it carries on when you
           open it again.
         </span>
       </p>

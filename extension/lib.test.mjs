@@ -13,9 +13,9 @@ const copy = sandbox.wuzie.personalize;
 
 it('pace slows down as the list grows', () => {
     const gaps = [1, 25, 26, 100, 101, 300, 301, 5000].map((n) => sandbox.wuzie.pace(n));
-    for (const { gapMin, gapMax } of gaps) assert.ok(gapMin >= 10 && gapMax > gapMin);
+    for (const { gapMin, gapMax } of gaps) assert.ok(gapMin >= 3 && gapMax > gapMin);
     for (let i = 1; i < gaps.length; i += 1) assert.ok(gaps[i].gapMin >= gaps[i - 1].gapMin);
-    assert.deepEqual({ ...sandbox.wuzie.pace(5000) }, { gapMin: 45, gapMax: 90 }); // spread: the vm's Object differs
+    assert.deepEqual({ ...sandbox.wuzie.pace(5000) }, { gapMin: 6, gapMax: 12 }); // spread: the vm's Object differs
 });
 
 it('lib.js personalises exactly like the server', () => {

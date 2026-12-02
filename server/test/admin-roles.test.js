@@ -56,7 +56,7 @@ describe('staff roles', () => {
         assert.equal(may({ services: ['view', 'rules'] }, 'PUT', '/policy/campaigns'), true);
         assert.equal(may({ services: ['view', 'rules'] }, 'POST', '/campaigns/3/pause'), false);
         assert.equal(may({ services: ['view', 'numbers'] }, 'POST', '/numbers/3/pause'), true);
-        assert.equal(may({ channels: ['view', 'edit'] }, 'POST', '/numbers/3/pause'), true);
+        assert.equal(may({ channels: ['view', 'edit'] }, 'POST', '/numbers/3/pause'), false, 'the Channels page is gone');
         assert.equal(may({ referrals: ['view', 'edit'] }, 'POST', '/referrals/3/payout'), false, 'paying out is its own right');
         assert.equal(may({ usage: ['view'] }, 'GET', '/usage-summary'), true);
         assert.deepEqual(SECTION_ACTIONS.usage, ['view'], 'Usage is a page to read');

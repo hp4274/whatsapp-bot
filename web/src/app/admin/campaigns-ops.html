@@ -49,6 +49,43 @@
     </div>
   }
 
+  @if (pace(); as p) {
+    <article class="ai" aria-labelledby="pace-title">
+      <span class="badge" aria-hidden="true"><i class="ti ti-brand-chrome"></i></span>
+      <form class="ai-body" (submit)="$event.preventDefault(); savePace()">
+        <h3 id="pace-title">WhatsApp Web sending speed</h3>
+        <p>
+          How fast Wuzie Sender sends from a business's WhatsApp Web tab. Each gap is random between the two
+          numbers; breaks vary a little too, and WhatsApp Web reloads at the start of each one. Campaigns already
+          sending keep the speed they started with.
+        </p>
+        <div class="ai-fields">
+          <div class="s-field">
+            <label for="pace-min">Shortest gap (seconds)</label>
+            <input id="pace-min" type="number" min="1" max="600" step="1" [value]="p.gapMin" (change)="setPace('gapMin', $event)" />
+          </div>
+          <div class="s-field">
+            <label for="pace-max">Longest gap (seconds)</label>
+            <input id="pace-max" type="number" min="1" max="900" step="1" [value]="p.gapMax" (change)="setPace('gapMax', $event)" />
+          </div>
+          <div class="s-field">
+            <label for="pace-every">Break every (messages)</label>
+            <input id="pace-every" type="number" min="5" max="500" step="1" [value]="p.breakEvery" (change)="setPace('breakEvery', $event)" />
+          </div>
+          <div class="s-field">
+            <label for="pace-break">Break length (minutes)</label>
+            <input id="pace-break" type="number" min="1" max="30" step="1" [value]="p.breakMinutes" (change)="setPace('breakMinutes', $event)" />
+          </div>
+        </div>
+        <div class="ai-acts">
+          <button type="submit" class="btn primary" [disabled]="paceSaving()">
+            <i class="ti ti-device-floppy" aria-hidden="true"></i>{{ paceSaving() ? 'Saving…' : 'Save' }}
+          </button>
+        </div>
+      </form>
+    </article>
+  }
+
   <article class="ai" aria-labelledby="ai-title">
     <span class="badge" aria-hidden="true"><i class="ti ti-sparkles"></i></span>
     <form class="ai-body" (submit)="$event.preventDefault(); saveAi()">

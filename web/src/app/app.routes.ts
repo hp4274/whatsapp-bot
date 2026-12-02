@@ -227,13 +227,8 @@ export const routes: Routes = [
     data: { kind: 'audit' },
     loadComponent: () => import('./admin/ops').then((m) => m.AdminOpsView),
   },
-  {
-    path: 'admin/channels',
-    title: 'Channels - Wuzie',
-    canActivate: [roleGuard('super_admin'), sectionGuard('channels')],
-    data: { kind: 'channels' },
-    loadComponent: () => import('./admin/ops').then((m) => m.AdminOpsView),
-  },
+  // The Channels page is gone: every number shows on Health, and Service settings controls them.
+  { path: 'admin/channels', redirectTo: 'admin/health' },
   {
     path: 'admin/number-collections',
     title: 'Number collections - Wuzie',

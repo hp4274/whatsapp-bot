@@ -27,7 +27,7 @@ import {
 } from '../../core/api';
 import { Auth } from '../../core/auth';
 import type { SpreadPlan } from '../../core/api';
-import { EMBEDDED, SENDER_DOWNLOAD_URL, SenderExtension } from '../../core/sender-extension';
+import { EMBEDDED, SENDER_STORE_URL, SENDER_UPDATE_TEXT, SenderExtension } from '../../core/sender-extension';
 import { ConfirmDialog } from '../../core/confirm-dialog';
 import { spacedPhone } from '../../contacts/contact-util';
 import { Store } from '../../core/store';
@@ -141,7 +141,7 @@ export class ReviewStep {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
   protected readonly extension = inject(SenderExtension);
-  protected readonly downloadUrl = SENDER_DOWNLOAD_URL;
+  protected readonly storeUrl = SENDER_STORE_URL;
   /** Plan rules: the plan's sending speed, and whether scheduling is allowed. */
   protected readonly policy = inject(CampaignPolicy);
 
@@ -848,7 +848,7 @@ export class ReviewStep {
     };
     // Before the server starts it: an outdated extension is told to update while the campaign is still a draft (EXT10).
     if (this.extension.outdated()) {
-      failed('Wuzie Sender needs an update: download it again from the install card and load it in Chrome, then send again.');
+      failed(SENDER_UPDATE_TEXT);
       return;
     }
     this.campaignsApi.extensionStart(campaign.id).subscribe({

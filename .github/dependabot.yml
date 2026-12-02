@@ -1,0 +1,16 @@
+# Weekly update PRs: each runs CI first, so a new advisory reaches a PR before it blocks a deploy (ci.yml's npm audit).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /server
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly }
+    groups:
+      # Angular packages must move together: one bumped alone no longer matches the rest.
+      angular:
+        patterns: ['@angular/*', '@angular-devkit/*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

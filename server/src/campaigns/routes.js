@@ -11,6 +11,7 @@
  */
 
 import express from 'express';
+import { readExtensionPace } from '../campaign/extensionPace.js';
 
 import { buildContacts, cleanCountryCode, fieldsOf, renderMessage, withFallbacks } from '../campaign/importer.js';
 import { SafetyError } from '../campaign/safety.js';
@@ -628,7 +629,7 @@ export function createCampaignRouter({ db, state }) {
             const result = campaigns.startOnExtension(req.params.id);
             userAudit(req, 'campaign.start', result.campaign, { sender: 'extension', audience: result.recipients.length });
             announce('campaignStarted', result.campaign);
-            return res.json({ ...result, campaign: whole(result.campaign) });
+            return res.json({ ...result, campaign: whole(result.campaign), pace: readExtensionPace(db.db) });
         } catch (err) {
             return fail(res, err);
         }

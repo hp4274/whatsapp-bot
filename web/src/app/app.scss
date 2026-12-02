@@ -669,6 +669,38 @@ $ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* The business's subscription ended (402): said once, above the page, instead of an error on every card. */
+// Get or update Wuzie Sender: a notice, not an error, so the brand tint rather than danger.
+.sender-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 0 0 var(--space-xl);
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--text-color);
+  font-size: 13.5px;
+  line-height: 1.5;
+
+  > .ti {
+    flex: none;
+    font-size: 18px;
+    color: var(--primary);
+  }
+
+  > span:not(.sender-acts) {
+    flex: 1 1 260px;
+  }
+}
+
+.sender-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .blocked-banner {
   display: flex;
   align-items: flex-start;

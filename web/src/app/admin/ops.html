@@ -1,4 +1,4 @@
-<!-- Platform ops pages (plans, usage, health, audit, channels) share this header; the body switches on `kind`. -->
+<!-- Platform ops pages (plans, usage, health, audit) share this header; the body switches on `kind`. -->
 <header class="page-head">
   <div>
     <p class="eyebrow"><i class="ti ti-{{ copy().icon }}" aria-hidden="true"></i> Platform</p>
@@ -65,9 +65,7 @@
       <span class="sr-only">Filter</span>
       <input
         type="search"
-        [placeholder]="
-          kind() === 'channels' ? 'Filter by number, business or account' : 'Filter by business'
-        "
+        placeholder="Filter by business"
         [value]="filter()"
         (input)="setFilter($event)"
       />
@@ -378,7 +376,6 @@
       <app-pager [total]="ranked().length" [size]="pageSize" [(page)]="usagePage" label="Usage pages" />
     }
   } @else {
-    @if (kind() === 'health') {
       @let hc = healthCounts();
       <div class="banner" [class.bad]="hc.bad" [class.warn]="!hc.bad && hc.warn">
         <i
@@ -426,34 +423,6 @@
           No backup has run yet
         }
       </p>
-    } @else {
-      @let hc = healthCounts();
-      <div class="stats">
-        <div class="stat" style="--i: 0">
-          <small>Numbers</small><b>{{ hc.all }}</b>
-        </div>
-        <div class="stat ok" style="--i: 1">
-          <small>Connected</small><b>{{ hc.connected }}</b>
-        </div>
-        <div class="stat bad" style="--i: 2">
-          <small>Need attention</small><b>{{ hc.bad + hc.warn }}</b>
-        </div>
-        <div class="stat mute" style="--i: 3">
-          <small>Disabled</small><b>{{ hc.off }}</b>
-        </div>
-      </div>
-      @if (providers().length > 1) {
-        <label class="pick"
-          ><span class="muted">Transport</span>
-          <select [value]="provider()" (change)="setProvider($event)">
-            <option value="">All</option>
-            @for (p of providers(); track p) {
-              <option [value]="p">{{ providerLabel(p) }}</option>
-            }
-          </select>
-        </label>
-      }
-    }
     <section class="list">
       @for (c of numbersShown(); track c.tenantId + '-' + c.id; let i = $index) {
         <article [class]="'row chan sev-' + c.severity + ' st-' + c.state" [style.--i]="i < 12 ? i : 12">
@@ -496,26 +465,6 @@
               <li>Default</li>
             }
           </ul>
-          @if (kind() === 'channels') {
-            <div class="meter-row">
-              <span class="muted">Today</span>
-              <span
-                class="meter"
-                [class]="'meter ' + tone(quotaPct(c))"
-                role="meter"
-                aria-label="Daily cap used"
-                aria-valuemin="0"
-                [attr.aria-valuemax]="c.quota.limit || null"
-                [attr.aria-valuenow]="c.quota.used"
-              >
-                <span [style.width.%]="c.quota.limit ? quotaPct(c) : 0"></span>
-              </span>
-              <span
-                ><b>{{ c.quota.used }}</b> /
-                {{ c.quota.enabled && c.quota.limit ? c.quota.limit : zeroCap(c) }}</span
-              >
-            </div>
-          }
           @if (c.problems.length) {
             <ul class="problems">
               @for (p of c.problems; track p.text) {
@@ -541,11 +490,11 @@
       } @empty {
         <div class="empty">
           <i
-            class="ti ti-{{ kind() === 'health' ? 'heart-rate-monitor' : 'device-mobile' }}"
+            class="ti ti-heart-rate-monitor"
             aria-hidden="true"
           ></i>
           <strong>{{
-            problemsOnly() && kind() === 'health'
+            problemsOnly()
               ? 'No problems right now'
               : filter()
                 ? 'No number matches'

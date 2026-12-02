@@ -15,6 +15,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The token only reads the repo; the deploy uses its own SSH secrets.
+permissions:
+  contents: read
+
 jobs:
   server:
     runs-on: ubuntu-latest
@@ -34,6 +38,14 @@ jobs:
       - run: npm test
         working-directory: server
       - run: node --test "extension/*.test.mjs"
+      # The install card serves the committed zip: it must build, and hold what extension/ holds now.
+      - name: Extension zip matches extension/
+        run: |
+          mkdir -p /tmp/ext/old /tmp/ext/new
+          unzip -q web/public/downloads/wuzie-sender.zip -d /tmp/ext/old
+          node extension/build.mjs
+          unzip -q web/public/downloads/wuzie-sender.zip -d /tmp/ext/new
+          diff -r /tmp/ext/old /tmp/ext/new || { echo "::error::Rebuild the zip: node extension/build.mjs"; exit 1; }
 
   web:
     runs-on: ubuntu-latest
@@ -78,24 +90,28 @@ jobs:
           path: web/dist
 
       - name: Copy the built frontend to the VPS
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          # The VPS host key (ssh-keyscan HOST | ssh-keygen -lf -): a look-alike server is refused. Unset, nothing is checked.
+          fingerprint: ${{ secrets.VPS_SSH_FINGERPRINT }}
           source: web/dist
           target: /tmp/wuzie-web
           strip_components: 1
           rm: true
 
       - name: Run Deploy Script on VPS via SSH
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
+          # The VPS host key (ssh-keyscan HOST | ssh-keygen -lf -): a look-alike server is refused. Unset, nothing is checked.
+          fingerprint: ${{ secrets.VPS_SSH_FINGERPRINT }}
           # Room for deploy.sh's own build, which only runs if the copied one is missing.
           command_timeout: 30m
           # DEPLOY_SHA: the exact commit CI built, not origin/master: a newer push must not pair its code with this build.
@@ -104,3 +120,21 @@ jobs:
             set -e
             trap 'rm -rf /tmp/wuzie-web' EXIT
             sudo -u whatsapp env WEB_DIST=/tmp/wuzie-web/dist DEPLOY_SHA=${{ github.sha }} bash /var/www/whatsapp-bot/scripts/deploy.sh
+
+      # deploy.sh checked the app on the VPS; this checks what visitors reach: DNS, Caddy, HTTPS and the page itself.
+      - name: Live site answers over HTTPS
+        if: vars.PUBLIC_URL != ''
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "${{ vars.PUBLIC_URL }}/api/health"
+          curl -fsS --retry 3 --retry-delay 3 --retry-all-errors -o /dev/null "${{ vars.PUBLIC_URL }}/"
+
+      # A failed deploy (an automatic rollback fails it too) is otherwise only seen in the Actions tab.
+      # Slack reads "text", Discord "content": one body serves both.
+      - name: Alert on a failed deploy
+        if: failure()
+        env:
+          HOOK: ${{ secrets.DEPLOY_ALERT_WEBHOOK }}
+          MSG: "Wuzie deploy of ${{ github.sha }} failed (it may have rolled back): ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          [ -n "$HOOK" ] || { echo "DEPLOY_ALERT_WEBHOOK not set: no alert sent."; exit 0; }
+          curl -fsS -X POST -H 'content-type: application/json' -d "$(jq -n --arg m "$MSG" '{text: $m, content: $m}')" "$HOOK"

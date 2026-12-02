@@ -17,6 +17,7 @@ import express from 'express';
 import { withinSendingWindow } from '../channels.js';
 import { dayEnd, dayStart } from '../campaign/safety.js';
 import { PROVIDERS, VariationError, listModels, publicAiSettings, readAiSettings, saveAiSettings } from '../campaign/variations.js';
+import { readExtensionPace, saveExtensionPace } from '../campaign/extensionPace.js';
 /** Same as campaigns/store.js campaignKey; local so the two modules do not import each other. */
 const campaignKey = (id) => `camp-${Number(id)}`;
 import { SUCCESS_STATUSES } from '../protocol.js';
@@ -356,6 +357,19 @@ export function createCampaignOpsRouter({ db, runtimes, runtimeFor, tenancy, pol
                 };
             }),
         });
+    });
+
+    // How fast Wuzie Sender sends from WhatsApp Web (campaign/extensionPace.js).
+    router.get('/campaigns/extension-pace', (req, res) => res.json(readExtensionPace(db.db)));
+    router.put('/campaigns/extension-pace', (req, res) => {
+        try {
+            const saved = saveExtensionPace(db.db, req.body ?? {});
+            audit(req, 'campaign.extension_pace', 'platform', saved);
+            return res.json(saved);
+        } catch (err) {
+            if (err.errors) return res.status(400).json({ errors: err.errors });
+            throw err;
+        }
     });
 
     // The AI behind "Make variations": its API key (never sent back, only its last 4 characters) and model.

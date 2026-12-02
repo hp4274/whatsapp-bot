@@ -250,6 +250,21 @@
 
       <!-- The page. The only element that scrolls. -->
       <main class="page" id="main-content">
+        @if (senderPrompt(); as p) {
+          <div class="sender-banner" role="status">
+            <i class="ti ti-brand-chrome" aria-hidden="true"></i>
+            <span>{{ p.text }}</span>
+            <span class="sender-acts">
+              <a class="btn primary" [href]="senderStoreUrl" target="_blank" rel="noopener">
+                {{ p.update ? 'Open Chrome Web Store' : 'Add to Chrome' }}
+                <i class="ti ti-external-link" aria-hidden="true"></i>
+              </a>
+              <button type="button" class="btn" (click)="reloadPage()">
+                <i class="ti ti-refresh" aria-hidden="true"></i> I've added it
+              </button>
+            </span>
+          </div>
+        }
         @if (subscriptionEnded(); as blocked) {
           <p class="blocked-banner" role="alert">
             <i class="ti ti-lock" aria-hidden="true"></i>{{ blocked }}

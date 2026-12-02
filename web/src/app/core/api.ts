@@ -1656,6 +1656,16 @@ export interface ExtensionCampaign {
     readonly native?: { readonly text: string; readonly interactive: unknown };
   }[];
   readonly media: { readonly id: string; readonly name: string; readonly type: string } | null;
+  /** The super admin's WhatsApp Web speed (admin Campaigns page), handed on to the extension. */
+  readonly pace?: ExtensionPace;
+}
+
+/** Seconds between messages, and a break of about `breakMinutes` every `breakEvery` messages. */
+export interface ExtensionPace {
+  readonly gapMin: number;
+  readonly gapMax: number;
+  readonly breakEvery: number;
+  readonly breakMinutes: number;
 }
 
 export interface CampaignOptions {

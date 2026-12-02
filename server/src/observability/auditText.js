@@ -188,6 +188,7 @@ const RULES = {
     'campaign.admin_pause': (c) => [`Super admin paused campaign ${c.campaign()}${c.at()}`, 'warn'],
     'campaign.admin_resume': (c) => `Super admin resumed campaign ${c.campaign()}${c.at()}`,
     'campaign.admin_cancel': (c) => [`Super admin cancelled campaign ${c.campaign()}${c.at()}`, 'danger'],
+    'campaign.extension_pace': (c) => `Super admin set the WhatsApp Web speed: ${field(c.detail, 'gapMin')}-${field(c.detail, 'gapMax')} s between messages, a ${field(c.detail, 'breakMinutes')} min break every ${field(c.detail, 'breakEvery')}`,
     'campaign.ai_settings': (c) => `Super admin updated the AI for Make variations (${field(c.detail, 'provider')} model ${field(c.detail, 'model')}, API key ${field(c.detail, 'key')})`,
     'bulk.stop_all': (c) => [`Super admin stopped all bulk sending on the platform: ${c.dropped()}`, 'danger'],
     'bulk.stop': (c) => [`Super admin stopped bulk sending for ${c.biz()}: ${c.dropped()}`, 'danger'],

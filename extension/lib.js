@@ -53,10 +53,11 @@
 
     /**
      * The random gap between messages (seconds), set by the list size: a big list goes slower, so a day's bulk
-     * sending looks less like a bot to WhatsApp. shortcut: fixed tiers; tune them if numbers still get flagged.
+     * sending looks less like a bot to WhatsApp. content.js adds a few minutes' break every 15-25 sends on top.
+     * shortcut: fixed tiers; tune them if numbers still get flagged.
      */
     function pace(count) {
-        const [gapMin, gapMax] = count <= 25 ? [10, 20] : count <= 100 ? [20, 40] : count <= 300 ? [30, 60] : [45, 90];
+        const [gapMin, gapMax] = count <= 25 ? [3, 6] : count <= 100 ? [4, 8] : count <= 300 ? [5, 10] : [6, 12];
         return { gapMin, gapMax };
     }
 

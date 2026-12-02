@@ -52,7 +52,8 @@ window.addEventListener('message', async (event) => {
             campaignId: campaign.id, channelId: campaign.channelId ?? null, name: campaign.name,
             contacts: campaign.recipients.map(({ messageId, phone, name, text, native }) => ({ messageId, phone, name, text, native })),
             text: '', file: campaign.media && { name: campaign.media.name, type: campaign.media.type },
-            ...wuzie.pace(campaign.recipients.length),
+            // The super admin's speed (admin Campaigns page); the list-size tiers only for an older Wuzie.
+            ...(campaign.pace ?? wuzie.pace(campaign.recipients.length)),
             index: 0, sent: 0, failed: 0, left: null, unreported: [], nextAt: 0,
         };
         await chrome.storage.local.set({ token, job, jobFile, jobCards });

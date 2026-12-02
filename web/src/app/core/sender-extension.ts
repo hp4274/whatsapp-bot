@@ -4,11 +4,11 @@ import { CanActivateFn, Router } from '@angular/router';
 import type { ExtensionCampaign } from './api';
 import { Auth } from './auth';
 
-/**
- * Where the install card sends people: a zip of extension/, loaded unpacked (web/public/downloads).
- * shortcut: unpacked install; swap for the Chrome Web Store listing once it is published.
- */
-export const SENDER_DOWNLOAD_URL = '/downloads/wuzie-sender.zip';
+/** Wuzie Sender on the Chrome Web Store: every "get" and "update" link goes here. */
+export const SENDER_STORE_URL = 'https://chromewebstore.google.com/detail/hlkcggpolhinlmeghhidlinajlfleecg';
+/** What an outdated install is told: an old unpacked copy never updates, so it goes and the store's comes in. */
+export const SENDER_UPDATE_TEXT = 'Wuzie Sender needs an update: remove it in chrome://extensions, add it again from the '
+  + 'Chrome Web Store, then reload this page.';
 
 /** This page is shown inside the Wuzie Sender panel on WhatsApp Web (extension/popup.html frames it). */
 export const EMBEDDED = window !== window.top;
@@ -19,11 +19,11 @@ const HANDOFF_TIMEOUT_MS = 30_000;
 const RECEIVED_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * The oldest Wuzie Sender this page sends to: an older install never updates by itself, and one before 0.20.5 types
- * buttons as a menu, sends attachments into the previous chat or ignores a Stop (EXT10). Raise it with each protocol
- * change (extension/manifest.json).
+ * The version live on the Chrome Web Store, and the oldest this page sends to: anything older is asked to update.
+ * Raise it to extension/manifest.json's version only once the store has published that version: before then
+ * nobody can update to it, and every send would be refused.
  */
-export const MIN_SENDER_VERSION = '0.20.5';
+export const MIN_SENDER_VERSION = '1.0.0';
 const olderThan = (version: string, min: string): boolean => {
   const a = version.split('.').map(Number);
   const b = min.split('.').map(Number);
@@ -58,9 +58,11 @@ export const senderGuard: CanActivateFn = (route) => {
 
 @Injectable({ providedIn: 'root' })
 export class SenderExtension {
-  readonly installed = signal(Boolean(document.documentElement.dataset['wuzieSender']));
+  /** The installed version (extension/dashboard.js marks it), or '' without the extension. */
+  readonly version = document.documentElement.dataset['wuzieSender'] ?? '';
+  readonly installed = signal(Boolean(this.version));
   /** Installed but older than this page sends to: the install card asks for the new zip instead. */
-  readonly outdated = signal(olderThan(document.documentElement.dataset['wuzieSender'] || '0', MIN_SENDER_VERSION) && this.installed());
+  readonly outdated = signal(this.installed() && olderThan(this.version, MIN_SENDER_VERSION));
 
   /** Opens WhatsApp Web with the Wuzie Sender panel showing, signed in as this user. */
   openPanel(token: string | null): void {
@@ -72,10 +74,9 @@ export class SenderExtension {
    * then opens WhatsApp Web. `token` signs the extension in as this user, so its reports land on this business.
    */
   send(token: string, started: ExtensionCampaign): Promise<void> {
-    const { campaign, recipients, media } = started;
+    const { campaign, recipients, media, pace } = started;
     if (this.outdated()) {
-      return Promise.reject(new Error('Wuzie Sender needs an update: download it again from the install card, '
-        + 'load it in Chrome (Extensions, Load unpacked, or replace the folder), then reload this page.'));
+      return Promise.reject(new Error(SENDER_UPDATE_TEXT));
     }
     return new Promise((resolve, reject) => {
       const finish = (): void => {
@@ -107,7 +108,7 @@ export class SenderExtension {
         {
           type: 'wuzie:send-campaign',
           token,
-          campaign: { id: campaign.id, channelId: campaign.channelId, name: campaign.name, recipients, media },
+          campaign: { id: campaign.id, channelId: campaign.channelId, name: campaign.name, recipients, media, pace },
         },
         location.origin,
       );

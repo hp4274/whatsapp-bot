@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, throwError } from 'rxjs';
+import type { ExtensionPace } from '../core/api';
 
 export type CampaignStatus = 'draft' | 'scheduled' | 'running' | 'paused' | 'done' | 'cancelled';
 export type CampaignFilter = 'all' | 'running' | 'paused' | 'scheduled' | 'done' | 'cancelled';
@@ -71,6 +72,14 @@ export class CampaignsOpsApi {
     return this.http
       .post<CampaignActionResult>(`/api/admin/campaigns/${id}/${action}`, {})
       .pipe(catchError(toMessage));
+  }
+
+  extensionPace(): Observable<ExtensionPace> {
+    return this.http.get<ExtensionPace>('/api/admin/campaigns/extension-pace').pipe(catchError(toMessage));
+  }
+
+  saveExtensionPace(pace: ExtensionPace): Observable<ExtensionPace> {
+    return this.http.put<ExtensionPace>('/api/admin/campaigns/extension-pace', pace).pipe(catchError(toMessage));
   }
 
   aiSettings(): Observable<AiSettings> {

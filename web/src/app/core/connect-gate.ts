@@ -16,7 +16,7 @@ import { filter, map } from 'rxjs';
 import { localZone } from '../channels/channel-meta';
 import { ChannelsApi } from './api';
 import { Auth } from './auth';
-import { SENDER_DOWNLOAD_URL, SenderExtension } from './sender-extension';
+import { SENDER_STORE_URL, SenderExtension } from './sender-extension';
 import { Store } from './store';
 
 /** The page a business can still open before it has a number: linking one, and adding one. */
@@ -47,7 +47,7 @@ export class ConnectGate {
 
   readonly signOut = output<void>();
 
-  protected readonly downloadUrl = SENDER_DOWNLOAD_URL;
+  protected readonly storeUrl = SENDER_STORE_URL;
 
   /** Whether any number was ever linked; null until the list answers (and on an error, so it fails open). */
   private readonly linked = signal<boolean | null>(null);

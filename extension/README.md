@@ -27,7 +27,9 @@ the popup shows "refused to connect". Turn off `chrome://flags/#local-network-ac
 Production (`https://wuzie.in`) is not affected. With the extension installed, the dashboard's plain **New campaign** opens
 WhatsApp Web with this panel, signed in as the dashboard user (`wuzie:open-sender` → `dashboard.js`). Edit,
 duplicate, a template or picked contacts still open the wizard. The gap between messages is set by the list size
-(`pace` in `lib.js`).
+set by the super admin (admin Campaigns page, `server/src/campaign/extensionPace.js`) and handed over with each campaign:
+a random gap, and a break every so many sends, at whose start WhatsApp Web reloads for a fresh session (`content.js`).
+`pace` in `lib.js` (by list size) is only for a campaign from a server that sends none.
 
 ## Campaigns from the dashboard
 In the campaign wizard, **Send with → WhatsApp Web** starts the campaign for the extension

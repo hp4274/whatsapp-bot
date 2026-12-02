@@ -36,31 +36,30 @@ export const SECTION_ACTIONS = Object.freeze({
     health: ['view'],
     number_collections: ['view', 'delete'],
     audit: ['view'],
-    channels: ['view', 'edit'],
     services: ['view', 'rules', 'templates', 'campaigns', 'numbers'],
 });
 export const ADMIN_SECTIONS = Object.freeze(Object.keys(SECTION_ACTIONS));
 
 /**
  * Who may read each /api/admin/<segment>: its own section, and the pages that show it too (Tenants shows the plan list
- * and recent activity, Channels the plans). A segment not listed (staff, roles) is full admins' only.
+ * and recent activity). A segment not listed (staff, roles) is full admins' only.
  */
 const READERS = {
     tenants: ['tenants'],
     school: ['tenants', 'services'],
     leads: ['leads'],
     billing: ['plans', 'tenants', 'payments'],
-    plans: ['plans', 'usage', 'health', 'channels', 'services'],
+    plans: ['plans', 'usage', 'health', 'services'],
     payments: ['payments'],
     referrals: ['referrals'],
     wuzie: ['wuzie'],
     'usage-summary': ['usage'],
-    'health-detail': ['health', 'channels', 'services'],
+    'health-detail': ['health', 'services'],
     'shadow-review': ['health', 'services'],
     'number-collections': ['number_collections', 'tenants'],
     'audit-logs': ['audit', 'tenants', 'plans'],
     logs: ['audit'],
-    numbers: ['channels', 'health', 'services'],
+    numbers: ['health', 'services'],
     policy: ['services', 'tenants'],
     campaigns: ['services'],
     bulk: ['services'],
@@ -93,7 +92,7 @@ const WRITES = [
     [/^POST \/wuzie\/api\/media\/upload\/?$/i, [['wuzie', 'edit'], ['wuzie', 'send']]],
     [/^\w+ \/wuzie\//, [['wuzie', 'edit']]],
     [/^DELETE \/number-collections\/\d+$/, [['number_collections', 'delete']]],
-    [/^\w+ \/numbers\//, [['channels', 'edit'], ['services', 'numbers']]],
+    [/^\w+ \/numbers\//, [['services', 'numbers']]],
     [/^\w+ \/(campaigns|bulk|recipes)(\/|$)/, [['services', 'campaigns']]],
     [/^\w+ \/template-(review|library)(\/|$)/, [['services', 'templates']]],
 ];
@@ -190,6 +189,7 @@ function clean({ name, permissions } = {}) {
     }
     const out = {};
     for (const [section, actions] of Object.entries(permissions)) {
+        if (section === 'channels') continue; // the retired Channels page: old roles still hold it
         if (!ADMIN_SECTIONS.includes(section)) throw new AdminRoleError(`unknown section: ${section}`);
         const allowed = SECTION_ACTIONS[section];
         if (!Array.isArray(actions) || actions.some((a) => !allowed.includes(a))) {

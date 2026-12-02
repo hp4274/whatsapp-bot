@@ -37,6 +37,11 @@ function trace(note, detail) {
 const random = (lo, hi) => lo + Math.random() * (hi - lo);
 /** Before each button, list or carousel: "typing…" in the chat for a random time, as a person writing. Never a fixed wait. */
 const TYPING_MS = [3_000, 9_000];
+/** A break about every job.breakEvery sends (a quarter either way), about job.breakMinutes long (a third either way),
+ *  as a person stepping away; WhatsApp Web is reloaded at its start for a fresh session. Both are the super admin's
+ *  (admin Campaigns page); a job from an older Wuzie has neither and takes these. */
+const breakEvery = (job) => Math.round(random(0.75, 1.25) * (job.breakEvery ?? 20));
+const breakMs = (job) => random(0.67, 1.33) * (job.breakMinutes ?? 3) * 60_000;
 
 /** Resolves to the first element matching `selector` (or passing `test`), or null after `ms`. */
 async function waitFor(selector, ms, test = () => true) {
@@ -166,6 +171,7 @@ async function step() {
         job = await patchJob(job.id, (j) => ({ current: { ...j.current, loading: false } }));
     } else {
         // The gap between messages, counted from the last send even across a reload.
+        if (job.nextAt - Date.now() > 60_000) trace(`Short break, carrying on at ${new Date(job.nextAt).toLocaleTimeString()}`);
         while (Date.now() < job.nextAt) {
             await sleep(1000);
             job = await readJob();
@@ -220,10 +226,14 @@ async function step() {
     const live = await readJob();
     if (live?.id !== job.id || live.state !== 'running') return void setTimeout(tick, 0);
     const sent = result.status === 'SENT';
-    const gap = random(job.gapMin, job.gapMax) * 1000;
+    // A job without a break count yet takes its first after about breakEvery sends.
+    const resting = (job.sinceBreak ?? 0) + 1 >= (job.breakAt ?? job.breakEvery ?? 20);
+    const gap = resting ? breakMs(job) : random(job.gapMin, job.gapMax) * 1000;
     // Counted before the send (below, in result.send): a reload right after Send must not send it twice.
     job = await patchJob(job.id, (j) => ({
         index: j.index + 1, current: null, nextAt: Date.now() + gap,
+        sinceBreak: resting ? 0 : (j.sinceBreak ?? 0) + 1,
+        breakAt: resting || !j.breakAt ? breakEvery(j) : j.breakAt,
         sent: j.sent + (sent ? 1 : 0), failed: j.failed + (sent ? 0 : 1),
         unreported: [...j.unreported, {
             messageId: contact.messageId, phone: contact.phone, name: contact.name, message: job.current.text,
@@ -244,7 +254,14 @@ async function step() {
         const end = Date.now() + 15_000;
         while (document.querySelector(SELECTORS.pending) && Date.now() < end) await sleep(500);
     }
-    await flush(job);
+    job = await flush(job);
+    if (resting && job?.state === 'running' && job.index < job.contacts.length) {
+        // A fresh WhatsApp Web session for the next stretch. The root, not reload(): the address may still be the last
+        // person's /send?phone=…&text=…. The wait carries on after the load (nextAt).
+        trace('Short break: refreshing WhatsApp Web');
+        location.href = 'https://web.whatsapp.com/';
+        return;
+    }
     setTimeout(tick, 0);
 }
 

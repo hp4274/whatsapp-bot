@@ -10,7 +10,6 @@ export type AdminSection =
   | 'health'
   | 'number_collections'
   | 'audit'
-  | 'channels'
   | 'services';
 
 /** Every right a page can give (server adminRoles.js SECTION_ACTIONS); each page offers only its own. */
@@ -149,14 +148,6 @@ export const ADMIN_SECTIONS: readonly AdminSectionMeta[] = [
     path: '/admin/audit-logs',
     hint: 'Who did what, and the server logs',
     actions: [view('See the audit trail and logs')],
-  },
-  {
-    key: 'channels',
-    label: 'Channels',
-    icon: 'device-mobile',
-    path: '/admin/channels',
-    hint: 'Every WhatsApp number on the platform',
-    actions: [view('See every number'), { key: 'edit', label: 'Control', hint: 'Pause, resume, move and limit numbers' }],
   },
   {
     key: 'services',

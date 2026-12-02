@@ -1,7 +1,7 @@
 // Builds web/public/downloads/wuzie-sender.zip, the extension the install card downloads: production addresses in
 // config.js, and no localhost in the manifest (a local page must never be trusted as the dashboard).
 // Usage: node extension/build.mjs [https://wuzie.in]
-// shortcut: zips with `tar -a` (Windows' bsdtar and macOS tar); on Linux install bsdtar, or swap in `zip -r`.
+// Zips with `tar -a` on Windows and macOS (bsdtar), `zip` on Linux (CI), whose GNU tar cannot write a zip.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,6 +47,7 @@ if (JSON.stringify(manifest).includes('localhost') || /_BASE = 'https?:\/\/local
 fs.rmSync(out, { force: true });
 // Windows' own bsdtar, not a GNU tar from Git Bash on the PATH (it reads "d:" as a remote host and cannot zip).
 const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe') : 'tar';
-execFileSync(tar, ['-a', '-cf', out, 'wuzie-sender'], { cwd: work, stdio: 'inherit' });
+if (process.platform === 'linux') execFileSync('zip', ['-qr', out, 'wuzie-sender'], { cwd: work, stdio: 'inherit' });
+else execFileSync(tar, ['-a', '-cf', out, 'wuzie-sender'], { cwd: work, stdio: 'inherit' });
 fs.rmSync(work, { recursive: true, force: true });
 console.log(`Built ${out} (v${manifest.version}, ${base})`);
