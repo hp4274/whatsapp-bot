@@ -19,13 +19,22 @@ let server;
 let base;
 let sup;
 
+// This file sends ~60 requests as one super admin, past the API throttle's burst (20/s, 40). The throttle is not what
+// these tests check, so a 429 waits for the bucket to refill and tries again (a slow CI runner hit it at a varying test).
 const call = async (token, method, url, body, headers = {}) => {
-    const res = await fetch(base + url, {
-        method,
-        headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
-        body: body ? JSON.stringify(body) : undefined,
-    });
-    return { status: res.status, body: await res.json() };
+    for (let attempt = 0; ; attempt += 1) {
+        const res = await fetch(base + url, {
+            method,
+            headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        if (res.status === 429 && attempt < 5) {
+            await res.body?.cancel();
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            continue;
+        }
+        return { status: res.status, body: await res.json() };
+    }
 };
 
 let slugN = 0;
@@ -237,8 +246,6 @@ describe('admin plans & subscriptions', () => {
     });
 
     it('merges a partial plan edit instead of wiping the other limits', async () => {
-        // This file sends ~60 requests as one super admin, past the API throttle's burst (20/s, 40): let it refill.
-        await new Promise((resolve) => setTimeout(resolve, 1000));
         const { body: { tenant } } = await createTenant({ planKey: 'starter' });
         const before = (await call(sup, 'GET', '/api/admin/billing/plans')).body.plans.find((p) => p.key === 'starter');
         const edited = await call(sup, 'PUT', '/api/admin/billing/plans/starter',
