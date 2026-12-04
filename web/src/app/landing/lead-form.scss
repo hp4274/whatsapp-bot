@@ -157,3 +157,82 @@
     animation: none;
   }
 }
+
+:host(.workspace-form) {
+  --surface-card: #fffcf8;
+  --surface-sunken: var(--surface-card);
+  --border-color: #d8d0c8;
+  --text-strong: var(--access-ink);
+  --text-muted: var(--access-muted);
+  --hint: var(--access-muted);
+  --radius-md: 11px;
+  --lead-field-size: clamp(15px, 1.02vw, 17px);
+  --phone-code-size: var(--lead-field-size);
+  --phone-code-padding: 0 clamp(9px, 1vw, 16px);
+
+  .lead {
+    gap: clamp(18px, 1.45vw, 24px);
+  }
+
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(14px, 1.65vw, 28px);
+  }
+
+  .f {
+    gap: 5px;
+    font-size: var(--lead-field-size);
+
+    label,
+    small {
+      font-size: inherit;
+    }
+
+    label {
+      font-weight: 600;
+    }
+
+    input,
+    app-phone-input {
+      min-height: clamp(46px, 3.1vw, 52px);
+    }
+
+    input,
+    textarea {
+      font-size: inherit;
+    }
+
+    textarea {
+      min-height: clamp(90px, 6vw, 102px);
+      padding: 12px 18px;
+    }
+  }
+
+  .foot {
+    gap: clamp(18px, 1.65vw, 28px);
+    margin-top: 7px;
+
+    p {
+      font-size: var(--lead-field-size);
+    }
+  }
+
+  .send {
+    min-height: clamp(50px, 3.55vw, 60px);
+    border-radius: 18px;
+    background: var(--access-button);
+    color: white;
+    font-size: clamp(16px, 1.24vw, 21px);
+    font-weight: 700;
+
+    &:hover:not(:disabled) {
+      background: #b84700;
+    }
+  }
+
+  @media (max-width: 540px) {
+    .pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

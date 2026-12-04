@@ -12,7 +12,7 @@
 <a class="skip-to-content" href="#main">Skip to content</a>
 <div class="progress" aria-hidden="true"></div>
 
-<app-landing-nav [active]="active()" />
+<app-landing-nav [active]="active()" [pricingLink]="mail('Wuzie pricing enquiry')" />
 
 <main id="main" tabindex="-1">
   <!-- ================================ HERO ================================ -->
@@ -252,37 +252,53 @@
   <!-- =========================== REQUEST ACCESS =========================== -->
   <section class="section" id="access" aria-labelledby="access-title">
     <div class="wrap">
-      <div class="access" reveal>
-        <figure class="access-art">
-          <div class="access-photo" aria-hidden="true">
-            <img class="access-studio" src="assets/landing/contact-studio.png" alt="" width="1122" height="1402" loading="lazy" />
-          </div>
-          <div class="access-portrait">
-            <img
-              class="access-artist"
-              src="assets/landing/contact-artist.png"
-              alt="A potter checking her phone in her studio"
-              width="1086"
-              height="1448"
-              loading="lazy"
-            />
-          </div>
-          <p class="access-claim">A reminder for every student.</p>
-          <figcaption class="access-message" data-ui>
-            <div class="access-message-sender">
-              <i class="ti ti-brand-whatsapp" aria-hidden="true"></i>
-              <strong>Clay Studio</strong>
+      <div class="access">
+        <div class="access-intro">
+          <p class="access-label">WhatsApp business platform</p>
+          <h2 class="access-pitch">Connect with your<br class="access-break" /> customers on<br class="access-break" /> <mark>WhatsApp</mark><span>.</span></h2>
+          <p class="access-summary">Send reminders, updates and personalized messages, automate replies and keep every conversation in one place — with <strong>Wuzie.</strong></p>
+          <ul class="access-benefits">
+            <li><i class="ti ti-bolt" aria-hidden="true"></i>Automate conversations</li>
+            <li><i class="ti ti-users" aria-hidden="true"></i>Reach more customers</li>
+            <li><i class="ti ti-calendar" aria-hidden="true"></i>Send timely reminders</li>
+            <li><i class="ti ti-chart-bar" aria-hidden="true"></i>Track responses &amp; results</li>
+          </ul>
+          <figure class="access-art">
+            <div class="access-photo" aria-hidden="true">
+              <img class="access-studio" src="assets/landing/contact-studio.png" alt="" width="1122" height="1402" loading="lazy" />
             </div>
-            <div class="access-message-bubble">
-              <p>Hi Meera, a friendly reminder for your pottery class tomorrow at 4:00&nbsp;PM.</p>
-              <time datetime="10:24">10:24 AM</time>
+            <div class="access-portrait">
+              <img
+                class="access-artist"
+                src="assets/landing/contact-artist.png"
+                alt="A potter checking her phone in her studio"
+                width="1086"
+                height="1448"
+                loading="lazy"
+              />
             </div>
-          </figcaption>
-        </figure>
+            <figcaption class="access-message" data-ui>
+              <span class="access-message-rays" aria-hidden="true"></span>
+              <div class="access-message-sender">
+                <i class="ti ti-brand-whatsapp" aria-hidden="true"></i>
+                <span><strong>Clay Studio</strong><small>Reminder</small></span>
+              </div>
+              <div class="access-message-bubble">
+                <p>Hi Meera, <span aria-hidden="true">👋</span><br />This is a friendly reminder for your pottery class tomorrow at 4:00&nbsp;PM.</p>
+                <time datetime="10:24">10:24 AM</time>
+              </div>
+              <div class="access-message-actions">
+                <span><i class="ti ti-calendar" aria-hidden="true"></i>Confirm</span>
+                <span><i class="ti ti-phone-call" aria-hidden="true"></i>Reschedule</span>
+              </div>
+            </figcaption>
+          </figure>
+        </div>
         <div class="access-body">
+          <p class="access-label">Workspace access</p>
           <h2 id="access-title">Get started with Wuzie</h2>
           <p class="access-lede">We’ll set up your workspace and email your sign-in details.</p>
-          <app-lead-form source="landing" />
+          <app-lead-form class="workspace-form" source="landing" />
         </div>
       </div>
     </div>

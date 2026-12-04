@@ -3,7 +3,7 @@
   On the landing page (`inPage`) the logo and section links are `#id` anchors; elsewhere they route to `/` with a
   fragment (landing-nav.ts says why).
 -->
-<nav class="bar" [class.solid]="scrolled()" aria-label="Main">
+<nav class="bar" [class.solid]="scrolled()" [class.workspace]="workspace()" aria-label="Main">
   @if (inPage()) {
     <a class="brand" href="#top" aria-label="Wuzie, back to top">
       <img class="brand-mark" src="assets/brand/logo.svg" alt="" width="34" height="34" />
@@ -17,20 +17,43 @@
   }
 
   <div class="links">
-    @for (link of links; track link.id) {
-      @if (inPage()) {
-        <a [href]="'#' + link.id" [class.on]="active() === link.id">{{ link.label }}</a>
-      } @else {
-        <a routerLink="/" [fragment]="link.id">{{ link.label }}</a>
+    @if (workspace()) {
+      @for (group of workspaceLinks; track group.label) {
+        <details name="workspace-navigation">
+          <summary>{{ group.label }} <i class="ti ti-chevron-down" aria-hidden="true"></i></summary>
+          <div class="workspace-menu">
+            @for (link of group.links; track link.id) {
+              <a [href]="'#' + link.id" (click)="closeMenus()">{{ link.label }}</a>
+            }
+            @if (group.label === 'Resources') {
+              <a routerLink="/blog" (click)="closeMenus()">Blog</a>
+            }
+          </div>
+        </details>
       }
+      <a [href]="pricingLink()">Pricing</a>
+    } @else {
+      @for (link of links; track link.id) {
+        @if (inPage()) {
+          <a [href]="'#' + link.id" [class.on]="active() === link.id">{{ link.label }}</a>
+        } @else {
+          <a routerLink="/" [fragment]="link.id">{{ link.label }}</a>
+        }
+      }
+      <a routerLink="/blog" routerLinkActive="on">Blog</a>
     }
-    <a routerLink="/blog" routerLinkActive="on">Blog</a>
   </div>
 
   <!-- Free Access asks for sign-up: someone already signed in gets their own link instead. -->
   @if (!account()) {
     @if (inPage()) {
-      <a class="access" href="#access" [class.on]="active() === 'access'">Free Access</a>
+      <a class="access" [href]="workspace() ? '#access-title' : '#access'" [class.on]="active() === 'access'">
+        @if (workspace()) {
+          Request access <i class="ti ti-arrow-right" aria-hidden="true"></i>
+        } @else {
+          Free Access
+        }
+      </a>
     } @else {
       <a class="access" routerLink="/" fragment="access">Free Access</a>
     }
@@ -44,7 +67,13 @@
       <i class="ti ti-arrow-right" aria-hidden="true"></i>
     </a>
   } @else {
-    <a class="signin" routerLink="/login">Sign in <i class="ti ti-arrow-right" aria-hidden="true"></i></a>
+    <a class="signin" routerLink="/login">
+      @if (workspace()) {
+        Log in
+      } @else {
+        Sign in <i class="ti ti-arrow-right" aria-hidden="true"></i>
+      }
+    </a>
   }
 
   <button
@@ -69,10 +98,15 @@
       }
     }
     <a routerLink="/blog" routerLinkActive="on" (click)="menuOpen.set(false)">Blog</a>
+    @if (workspace()) {
+      <a [href]="pricingLink()" (click)="closeMenus()">Pricing</a>
+    }
     <!-- The bar drops its Free Access button on a phone; it stays reachable here (signed out only). -->
     @if (!account()) {
       @if (inPage()) {
-        <a class="menu-access" href="#access" [class.on]="active() === 'access'" (click)="menuOpen.set(false)">Free Access</a>
+        <a class="menu-access" [href]="workspace() ? '#access-title' : '#access'" [class.on]="active() === 'access'" (click)="menuOpen.set(false)">
+          {{ workspace() ? 'Request access' : 'Free Access' }}
+        </a>
       } @else {
         <a class="menu-access" routerLink="/" fragment="access" (click)="menuOpen.set(false)">Free Access</a>
       }
