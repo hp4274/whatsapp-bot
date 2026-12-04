@@ -166,17 +166,17 @@
   --text-muted: var(--access-muted);
   --hint: var(--access-muted);
   --radius-md: 11px;
-  --lead-field-size: clamp(15px, 1.02vw, 17px);
+  --lead-field-size: 15px;
   --phone-code-size: var(--lead-field-size);
   --phone-code-padding: 0 clamp(9px, 1vw, 16px);
 
   .lead {
-    gap: clamp(18px, 1.45vw, 24px);
+    gap: 18px;
   }
 
   .pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: clamp(14px, 1.65vw, 28px);
+    gap: 16px;
   }
 
   .f {
@@ -194,7 +194,7 @@
 
     input,
     app-phone-input {
-      min-height: clamp(46px, 3.1vw, 52px);
+      min-height: 46px;
     }
 
     input,
@@ -203,13 +203,13 @@
     }
 
     textarea {
-      min-height: clamp(90px, 6vw, 102px);
+      min-height: 88px;
       padding: 12px 18px;
     }
   }
 
   .foot {
-    gap: clamp(18px, 1.65vw, 28px);
+    gap: 18px;
     margin-top: 7px;
 
     p {
@@ -218,11 +218,11 @@
   }
 
   .send {
-    min-height: clamp(50px, 3.55vw, 60px);
+    min-height: 50px;
     border-radius: 18px;
     background: var(--access-button);
     color: white;
-    font-size: clamp(16px, 1.24vw, 21px);
+    font-size: 17px;
     font-weight: 700;
 
     &:hover:not(:disabled) {
