@@ -143,13 +143,15 @@ server_deps() {
 restart_and_check() {
   echo "Restarting application..."
   local restarted_after port health started
+  local startup_timeout=180
   restarted_after=$(($(date +%s) * 1000))
   # ecosystem.config.cjs holds the restart rules (memory cap, backoff, max restarts).
   pm2 startOrRestart ecosystem.config.cjs
   echo "Waiting for the new code to answer..."
   port=$(grep -E '^PORT=' .env 2>/dev/null | cut -d= -f2)
-  for _ in $(seq 30); do
-    health=$(curl -fsS "http://127.0.0.1:${port:-3000}/api/health" 2>/dev/null || true)
+  local deadline=$((SECONDS + startup_timeout))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    health=$(curl -fsS --max-time 3 "http://127.0.0.1:${port:-3000}/api/health" 2>/dev/null || true)
     started=$(echo "$health" | grep -o '"startedAt":[0-9]*' | cut -d: -f2)
     if [ -n "$started" ] && [ "$started" -ge "$restarted_after" ]; then
       return 0
@@ -160,7 +162,7 @@ restart_and_check() {
     echo "ERROR: an older server process is still answering on port ${port:-3000}, so the new code is not running." >&2
     echo "       pm2 did not restart it, or a second copy holds the port (often a root-run pm2: sudo pm2 delete $APP_NAME)." >&2
   else
-    echo "ERROR: the app did not answer /api/health within 60s. Check: pm2 logs $APP_NAME" >&2
+    echo "ERROR: the app did not answer /api/health within ${startup_timeout}s. Check: pm2 logs $APP_NAME" >&2
   fi
   return 1
 }

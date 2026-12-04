@@ -84,6 +84,8 @@ jobs:
     environment: production
 
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
@@ -98,7 +100,7 @@ jobs:
           port: ${{ secrets.VPS_PORT || 22 }}
           # The VPS host key (ssh-keyscan HOST | ssh-keygen -lf -): a look-alike server is refused. Unset, nothing is checked.
           fingerprint: ${{ secrets.VPS_SSH_FINGERPRINT }}
-          source: web/dist
+          source: web/dist,scripts/deploy.sh
           target: /tmp/wuzie-web
           strip_components: 1
           rm: true
@@ -115,11 +117,11 @@ jobs:
           # Room for deploy.sh's own build, which only runs if the copied one is missing.
           command_timeout: 30m
           # DEPLOY_SHA: the exact commit CI built, not origin/master: a newer push must not pair its code with this build.
-          # deploy.sh moves to it itself, so it still knows the commit to roll back to.
+          # Run the script from this release. It records the VPS checkout before switching commits.
           script: |
             set -e
             trap 'rm -rf /tmp/wuzie-web' EXIT
-            sudo -u whatsapp env WEB_DIST=/tmp/wuzie-web/dist DEPLOY_SHA=${{ github.sha }} bash /var/www/whatsapp-bot/scripts/deploy.sh
+            sudo -u whatsapp env WEB_DIST=/tmp/wuzie-web/dist DEPLOY_SHA=${{ github.sha }} bash /tmp/wuzie-web/deploy.sh
 
       # deploy.sh checked the app on the VPS; this checks what visitors reach: DNS, Caddy, HTTPS and the page itself.
       - name: Live site answers over HTTPS
