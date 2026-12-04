@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { closeApp } from '../src/app.js';
 import { DEFAULTS, TRANSPORT_SANDBOX } from '../src/config.js';
@@ -16,6 +17,16 @@ import { createTestApp, sessionFor } from './helpers.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsender-offline-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+async function waitForRows(read, timeout) {
+    const deadline = Date.now() + timeout;
+    let result = read();
+    while (result.length === 0 && Date.now() < deadline) {
+        await delay(250);
+        result = read();
+    }
+    return result;
+}
 
 it('logs a lost connection once, shows it on the business card, and logs it coming back', { timeout: 90_000 }, async () => {
     const db = new Database(path.join(tmp, 'offline.db'));
@@ -34,16 +45,18 @@ it('logs a lost connection once, shows it on the business card, and logs it comi
         const { transport } = tenant.runtimeFor(tenant.channels.getDefault()).state;
         transport.isConnected = () => false; // the line drops and does not come back
 
-        await new Promise((resolve) => setTimeout(resolve, 37_000));
-        const offline = rows('ops.alert').map((r) => JSON.parse(r.detail)).filter((a) => a.kind === 'offline');
+        const readOffline = () => rows('ops.alert').map((r) => JSON.parse(r.detail)).filter((a) => a.kind === 'offline');
+        const offline = await waitForRows(readOffline, 55_000);
         assert.equal(offline.length, 1, 'once per outage');
         assert.match(offline[0].text, /Not connected for over 30 s/);
+        await delay(6_000); // Give the five-second watchdog another pass while the number is still offline.
+        assert.equal(readOffline().length, 1, 'the next watchdog pass does not repeat the alert');
         const card = (await call('GET', '/api/admin/tenants', sup)).tenants.find((t) => t.id === 1);
         assert.ok(card.problems.some((p) => p.level === 'bad' && /is not connected/.test(p.text)), JSON.stringify(card.problems));
 
         delete transport.isConnected; // back
-        await new Promise((resolve) => setTimeout(resolve, 6_000));
-        assert.equal(rows('channel.back_online').length, 1, 'the log says it is connected again');
+        const recovered = await waitForRows(() => rows('channel.back_online'), 12_000);
+        assert.equal(recovered.length, 1, 'the log says it is connected again');
         const after = (await call('GET', '/api/admin/tenants', sup)).tenants.find((t) => t.id === 1);
         assert.ok(!after.problems.some((p) => /is not connected/.test(p.text)), 'the card no longer says it is down');
     } finally {
