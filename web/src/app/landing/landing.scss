@@ -1833,52 +1833,160 @@ p {
 }
 
 // --------------------------------------------------------- request access
-// A box in the band colour: the navy card with the promise and photo on the left, the heading and form on the right.
+// The studio scene and the access form share one panel.
 .access {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: clamp(32px, 5vw, 72px);
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
   align-items: center;
-  // Tight round the navy card, roomier on the form side.
   padding: clamp(12px, 2vw, 24px) clamp(20px, 4vw, 56px) clamp(12px, 2vw, 24px) clamp(12px, 2vw, 24px);
   border-radius: calc(var(--radius-xl) + 8px);
-  background: var(--surface-band);
+  background: color-mix(in srgb, var(--surface) 96%, var(--primary));
 }
 
 .access-art {
-  margin: 0;
-  padding: clamp(24px, 3vw, 36px);
-  border-radius: var(--radius-xl);
-  background: var(--field);
-  color: var(--on-field);
+  --photo-left: 33.5%;
+  --photo-edge: 10.6%;
+  --photo-top: 6.4%;
+  --art-paper: color-mix(in srgb, var(--surface) 93%, var(--primary));
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  min-height: 330px;
+  aspect-ratio: 668 / 637;
+  margin: 0 auto;
+  isolation: isolate;
+  overflow: clip;
+  color: var(--text-strong);
 
-  img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 6 / 5;
-    object-fit: cover;
-    // Low enough to keep the Clay Studio notification and the pots in frame.
-    object-position: 50% 75%;
-    border-radius: var(--radius-lg);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 87% 6.4% 0 90%;
+    z-index: -3;
+    background: var(--primary);
   }
 }
 
-.access-word {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.5px;
+.access-photo {
+  position: absolute;
+  inset: var(--photo-top) var(--photo-edge) 0 var(--photo-left);
+  z-index: -2;
+  overflow: hidden;
+  border-radius: 23% 12% 0 0 / 14% 7.5% 0 0;
+  background: var(--surface-sunken);
+}
+
+.access-studio {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 83% 24%;
+  transform: scale(1.24);
+  transform-origin: 70% 8%;
+  filter: blur(2px);
+}
+
+.access-portrait {
+  position: absolute;
+  inset: var(--photo-top) var(--photo-edge) 0 0;
+  z-index: -1;
+  container-type: size;
+  overflow: hidden;
+  border-top-right-radius: 7.5% 7.5%;
+}
+
+.access-artist {
+  position: absolute;
+  top: -8%;
+  left: calc(var(--photo-left) / 0.894 - 15cqh);
+  display: block;
+  width: auto;
+  max-width: none;
+  height: 119%;
 }
 
 .access-claim {
-  margin: 14px 0 28px;
-  max-width: 11em;
-  font-size: clamp(32px, 3.2vw, 48px);
-  font-weight: 500;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
+  position: absolute;
+  inset: 28% auto auto 4%;
+  max-width: 26%;
+  margin: 0;
+  font-size: clamp(14px, 1.45vw, 22px);
+  font-weight: 650;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.access-message {
+  position: absolute;
+  inset: 64.6% auto 0 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 66.6%;
+  padding: clamp(9px, 1.5vw, 19px) clamp(12px, 1.8vw, 22px) clamp(6px, 1.2vw, 10px);
+  border-radius: 0 clamp(15px, 2.4vw, 28px) 0 0;
+  background: var(--art-paper);
+  font-size: clamp(13px, 1.1vw, 16px);
+
+  &::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 100%;
+    width: 24px;
+    height: 24px;
+    border-bottom-left-radius: 100%;
+    box-shadow: -8px 8px 0 8px var(--art-paper);
+    clip-path: inset(0);
+  }
+}
+
+.access-message-sender {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 480px) {
+  .access-art {
+    min-height: 350px;
+  }
+
+  .access-message {
+    inset-block-start: 62%;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+
+  .access-message-sender {
+    margin-bottom: 4px;
+  }
+
+  .access-message-bubble {
+    padding: 6px 8px;
+  }
+}
+
+.access-message-bubble {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  line-height: 1.4;
+
+  p {
+    margin: 0;
+  }
+
+  time {
+    justify-self: end;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
 }
 
 // A small label over a heading; the second selector outranks .section-head p (encapsulation adds
@@ -2119,7 +2227,6 @@ p.eyebrow,
     padding: clamp(12px, 2vw, 24px) clamp(12px, 2vw, 24px) clamp(24px, 4vw, 40px);
   }
 
-  // Stacked, the form lines up with the navy card's inner edge.
   .access-body {
     padding-inline: clamp(12px, 2vw, 16px);
   }

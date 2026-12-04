@@ -250,24 +250,36 @@
   </section>
 
   <!-- =========================== REQUEST ACCESS =========================== -->
-  <!-- Plain section; the band colour sits on a rounded box inside the page width. -->
   <section class="section" id="access" aria-labelledby="access-title">
     <div class="wrap">
       <div class="access" reveal>
-        <!-- The customer's side: a navy card with the promise and the message arriving. -->
         <figure class="access-art">
-          <p class="access-word" aria-hidden="true">wuzie</p>
+          <div class="access-photo" aria-hidden="true">
+            <img class="access-studio" src="assets/landing/contact-studio.png" alt="" width="1122" height="1402" loading="lazy" />
+          </div>
+          <div class="access-portrait">
+            <img
+              class="access-artist"
+              src="assets/landing/contact-artist.png"
+              alt="A potter checking her phone in her studio"
+              width="1086"
+              height="1448"
+              loading="lazy"
+            />
+          </div>
           <p class="access-claim">A reminder for every student.</p>
-          <img
-            src="assets/landing/clay-studio.jpg"
-            alt="A potter in her studio smiling at a WhatsApp message from Clay Studio: Hi Meera, your pottery class starts at 4 PM."
-            width="1000"
-            height="1071"
-            loading="lazy"
-          />
+          <figcaption class="access-message" data-ui>
+            <div class="access-message-sender">
+              <i class="ti ti-brand-whatsapp" aria-hidden="true"></i>
+              <strong>Clay Studio</strong>
+            </div>
+            <div class="access-message-bubble">
+              <p>Hi Meera, a friendly reminder for your pottery class tomorrow at 4:00&nbsp;PM.</p>
+              <time datetime="10:24">10:24 AM</time>
+            </div>
+          </figcaption>
         </figure>
         <div class="access-body">
-          <p class="eyebrow">Workspace access</p>
           <h2 id="access-title">Get started with Wuzie</h2>
           <p class="access-lede">We’ll set up your workspace and email your sign-in details.</p>
           <app-lead-form source="landing" />
