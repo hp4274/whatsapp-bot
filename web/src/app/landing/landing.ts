@@ -218,7 +218,7 @@ const CONTACT_EMAIL = 'connection@zarklyx.com';
   selector: 'app-landing',
   imports: [Reveal, FanOut, CountUp, ChatPreview, LandingFooter, LandingNav, LeadForm, SenderDemo],
   templateUrl: './landing.html',
-  styleUrl: './landing.scss',
+  styleUrls: ['./landing.scss', './landing-access.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(click)': 'jump($event)' },
 })
