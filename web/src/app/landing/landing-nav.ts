@@ -5,6 +5,7 @@ import { Auth } from '../core/auth';
 
 /** The page's sections in the bar, in page order; `id` is the section's anchor. */
 const LINKS: readonly { readonly id: string; readonly label: string }[] = [
+  { id: 'sender', label: 'Chrome extension' },
   { id: 'explore', label: 'All features' },
   { id: 'features', label: 'Bulk messaging' },
   { id: 'safety', label: 'Safety' },

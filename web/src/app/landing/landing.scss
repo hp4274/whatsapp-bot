@@ -304,6 +304,7 @@ p {
   gap: 20px;
 }
 
+.how-store,
 .how-intro,
 .how-chats,
 .steps > li {
@@ -311,6 +312,153 @@ p {
   overflow: hidden;
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--tone) 12%, var(--surface-card));
+}
+
+// The full-width row on top: the pitch on the left, the store listing on the right.
+.how-store {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(28px, 4vw, 64px);
+  align-items: center;
+  padding: clamp(28px, 4vw, 56px);
+
+  h3 {
+    max-width: 14ch;
+    font-size: clamp(28px, 2.8vw, 40px);
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+  }
+
+  .store-copy > p {
+    margin: 18px 0 28px;
+    max-width: 30em;
+    font-size: 18px;
+    line-height: 1.55;
+    color: var(--text-muted);
+  }
+}
+
+.store {
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+  color: var(--text-color);
+}
+
+.store-top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 14px;
+
+  .ti-brand-chrome {
+    font-size: 20px;
+    color: var(--tone-ink);
+  }
+}
+
+.store-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  padding: 24px 24px 0;
+
+  img {
+    flex: none;
+    width: 64px;
+    height: 64px;
+  }
+
+  // Room for the name on one line; on a narrow card the button wraps under it instead.
+  .grow {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  b {
+    display: block;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-strong);
+  }
+
+  small {
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+}
+
+// Both labels share one cell, so the button keeps its width when "Add to Chrome" turns to "Added".
+.store-btn {
+  display: grid;
+  flex: none;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background var(--base) var(--ease), color var(--base) var(--ease);
+
+  > span {
+    grid-area: 1 / 1;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    transition: opacity var(--base) var(--ease), translate var(--base) var(--ease);
+  }
+
+  .btn-added {
+    opacity: 0;
+    translate: 0 8px;
+  }
+
+  &.added {
+    background: var(--success-soft);
+    color: var(--success);
+
+    .btn-add {
+      opacity: 0;
+      translate: 0 -8px;
+    }
+
+    .btn-added {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+}
+
+.store-desc {
+  padding: 16px 24px 0;
+  line-height: 1.55;
+}
+
+.store-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 20px 24px 24px;
+  list-style: none;
+
+  li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    color: var(--text-muted);
+    font-size: 13px;
+  }
 }
 
 .how-intro {
@@ -470,39 +618,55 @@ p {
   font-weight: 600;
 }
 
-.scan {
-  position: relative;
+// Chrome's address bar on WhatsApp Web with Wuzie Sender pinned, and the "added" note Chrome shows under it.
+.omni {
+  align-content: center;
+  justify-items: end;
+  gap: 12px;
 
-  .corners {
-    position: absolute;
-    inset: 50%;
-    width: 200px;
-    height: 200px;
-    translate: -50% -50%;
-    // Four corner brackets: one border, masked to its corners.
-    border: 6px solid var(--tone);
-    border-radius: 24px;
-    mask:
-      linear-gradient(#000 0 0) top left / 44px 44px no-repeat,
-      linear-gradient(#000 0 0) top right / 44px 44px no-repeat,
-      linear-gradient(#000 0 0) bottom left / 44px 44px no-repeat,
-      linear-gradient(#000 0 0) bottom right / 44px 44px no-repeat;
+  .omni-bar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    padding: 6px 6px 6px 16px;
+    border-radius: 999px;
+    background: var(--surface-card);
+    color: var(--text-muted);
+    font-size: 14px;
+    text-align: left;
   }
-}
 
-.qr {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(9, 13px);
-  grid-auto-rows: 13px;
-  gap: 0;
-  padding: 18px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-card);
+  .grow {
+    flex: 1;
+  }
 
-  span {
-    &.on {
-      background: var(--text-strong);
+  .omni-ext {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--tone) 14%, var(--surface-card));
+    outline: 2px solid var(--tone);
+    outline-offset: -2px;
+  }
+
+  .omni-added {
+    transform-origin: top right;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    background: var(--surface-card);
+    color: var(--text-strong);
+    font-size: 14px;
+    font-weight: 500;
+
+    .ti {
+      color: var(--success);
+      font-size: 18px;
     }
   }
 }
@@ -606,6 +770,119 @@ p {
   line-height: 1.45;
   color: var(--text-color);
   text-align: left;
+}
+
+// ---------------------------------------------------------- wuzie sender
+// An ink panel: the copy and Add to Chrome on the left, WhatsApp Web with the Sender panel docked on the right.
+.sender-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: clamp(40px, 6vw, 88px);
+  align-items: center;
+}
+
+.sender-copy {
+  h2 {
+    max-width: 13ch;
+  }
+
+  > p {
+    margin-top: 20px;
+    max-width: 32em;
+    font-size: 18px;
+    line-height: 1.55;
+    color: var(--on-field-soft);
+  }
+
+  .ticks li {
+    color: var(--on-field);
+  }
+}
+
+.sender-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  margin-top: 36px;
+
+  p {
+    font-size: 14px;
+    color: var(--on-field-soft);
+  }
+}
+
+// ------------------------------------------------------ what sender does
+// Three phases of a send, side by side.
+.phases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    position: relative;
+    padding-right: clamp(20px, 3vw, 48px);
+  }
+
+  ul {
+    display: grid;
+    gap: 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  ul li {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 14px;
+    line-height: 1.55;
+    color: var(--text-muted);
+  }
+
+  ul .ti {
+    font-size: 22px;
+    color: var(--primary-text);
+  }
+
+  b {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--text-strong);
+  }
+}
+
+.phase-name {
+  margin-bottom: 28px;
+  font-size: clamp(22px, 2vw, 28px);
+  letter-spacing: -0.03em;
+}
+
+// The Chrome mark turns once on hover: these buttons open the Chrome Web Store.
+.btn .ti-brand-chrome {
+  display: inline-block;
+  transition: rotate 700ms var(--ease);
+}
+
+.btn:hover .ti-brand-chrome {
+  rotate: 360deg;
+}
+
+.does-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  align-items: center;
+  margin-top: clamp(48px, 6vw, 72px);
+
+  .does-link {
+    color: var(--primary-text);
+    font-weight: 500;
+  }
 }
 
 // ------------------------------------------------------- feature showcase
@@ -1777,6 +2054,10 @@ p.eyebrow,
   .bar span {
     animation: none;
   }
+
+  .btn .ti-brand-chrome {
+    transition: none;
+  }
 }
 
 // ------------------------------------------------------------- responsive
@@ -1789,11 +2070,18 @@ p.eyebrow,
     grid-column: auto;
   }
 
+  .how-store {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .how .steps {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .hero-grid,
+  .sender-grid,
+  .phases,
   .show,
   .safety-grid,
   .who-grid,
@@ -1803,6 +2091,15 @@ p.eyebrow,
 
   .show.flip .show-copy {
     order: 0;
+  }
+
+  // Stacked, each phase keeps its own stretch of the track above it.
+  .phases {
+    gap: 48px;
+
+    > li {
+      padding-right: 0;
+    }
   }
 
   .who-grid .section-head {
@@ -1907,6 +2204,8 @@ p.eyebrow,
   .guards {
     grid-template-columns: minmax(0, 1fr);
   }
+
+
 
   .audiences li {
     grid-template-columns: 32px minmax(0, 1fr);

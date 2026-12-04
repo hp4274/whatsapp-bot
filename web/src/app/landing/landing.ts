@@ -11,14 +11,15 @@ import { Router } from '@angular/router';
 import Lenis from 'lenis';
 import { animate, inView, scroll, stagger } from 'motion';
 
+import { SENDER_STORE_URL } from '../core/sender-extension';
 import { ChatPreview } from './chat-preview';
-import { QR } from './feature-scene';
 import { LandingFooter } from './landing-footer';
 import { LandingNav } from './landing-nav';
 import { LeadForm } from './lead-form';
 import { CountUp, EASE_OUT, FanOut, Reveal, SPRING, still } from './motion';
 import { FAQS } from './faq';
 import { PageMeta } from './page-meta';
+import { SenderDemo } from './sender-demo';
 
 /** The hero's slides: a photo of customers getting a message, with its own headline and line.
  *  `mobile` is a portrait cut of the same scene for phones; without one the wide photo is cropped. */
@@ -49,6 +50,37 @@ const SLIDES: readonly { readonly image: string; readonly mobile?: string; reado
     who: 'a campus club',
     title: 'Reach every member on campus',
     lede: 'Passes, schedules and reminders go out to every student in one send, each with their own name, and replies come straight back to your number.',
+  },
+];
+
+/** What Wuzie Sender does, in the order a send happens. Every line must match extension/ as it is today. */
+const PHASES: readonly {
+  readonly name: string;
+  readonly items: readonly { readonly icon: string; readonly name: string; readonly text: string }[];
+}[] = [
+  {
+    name: 'Before it sends',
+    items: [
+      { icon: 'file-spreadsheet', name: 'Your list, checked', text: 'Excel or CSV. Bad numbers and duplicates are flagged before anything goes.' },
+      { icon: 'user-edit', name: 'A message for each person', text: 'Fields like {name} and word variations, so no two messages match.' },
+      { icon: 'layout-cards', name: 'Buttons, lists and carousels', text: 'Real WhatsApp buttons, and an image, PDF or video with the text.' },
+    ],
+  },
+  {
+    name: 'While it sends',
+    items: [
+      { icon: 'keyboard', name: 'Typing first', text: '“typing…” shows in each chat for a few seconds before the message.' },
+      { icon: 'clock-pause', name: 'Gaps and breaks', text: 'A random gap between messages, and a short break every so often.' },
+      { icon: 'player-pause', name: 'Pause, resume or stop', text: 'From the bar on the WhatsApp tab. After a reload it carries on where it stopped.' },
+    ],
+  },
+  {
+    name: 'After it sends',
+    items: [
+      { icon: 'report-analytics', name: 'Every result recorded', text: 'Sent or failed for each person, in the campaign report and History.' },
+      { icon: 'gauge', name: 'Kept to your plan', text: 'It counts every message and stops by itself when your plan’s messages run out.' },
+      { icon: 'layout-dashboard', name: 'Your dashboard in the panel', text: 'New campaign and Reports open beside your chats, already signed in.' },
+    ],
   },
 ];
 
@@ -184,7 +216,7 @@ const CONTACT_EMAIL = 'connection@zarklyx.com';
  */
 @Component({
   selector: 'app-landing',
-  imports: [Reveal, FanOut, CountUp, ChatPreview, LandingFooter, LandingNav, LeadForm],
+  imports: [Reveal, FanOut, CountUp, ChatPreview, LandingFooter, LandingNav, LeadForm, SenderDemo],
   templateUrl: './landing.html',
   styleUrl: './landing.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -203,7 +235,8 @@ export class Landing {
   protected readonly audiences = AUDIENCES;
   protected readonly plans = PLANS;
   protected readonly faqs = FAQS;
-  protected readonly qr = QR;
+  protected readonly storeUrl = SENDER_STORE_URL;
+  protected readonly phases = PHASES;
   /** The section on screen, for the nav's highlight. */
   protected readonly active = signal('');
 
@@ -254,12 +287,55 @@ export class Landing {
         const h1 = this.el.querySelector('#hero-title');
         if (h1) animate(h1, { clipPath: ['inset(-10% -4% 100% -4%)', 'inset(-10% -4% -12% -4%)'], y: [28, 0] }, { duration: 0.9, ease: EASE_OUT });
         animate(this.el.querySelectorAll('.hero-live > .hero-lede, .hero-copy > :not(.hero-text)'), { opacity: [0, 1], y: [24, 0] }, { ...SPRING, delay: stagger(0.08, { startDelay: 0.25 }) });
+        stops.push(...this.senderMotion());
         // The footer's wordmark rises into place as the close scrolls into view.
         const giant = this.el.querySelector('.giant');
         if (giant) stops.push(scroll(animate(giant, { y: ['45%', '0%'] }, { ease: 'linear' }), { target: giant, offset: ['start end', 'end end'] }));
       }
       destroyRef.onDestroy(() => stops.forEach((stop) => stop()));
     });
+  }
+
+  /**
+   * Wuzie Sender's quiet moves: on first view the store listing's button is pressed and turns to "Added", and in
+   * How it works the extension's icon pops and Chrome's "added" note drops from it; in What Wuzie Sender does the
+   * send runs along the track, phase by phase, while it is on screen. Returns the watchers to stop. The hidden
+   * start is written here, so without script nothing is hidden.
+   */
+  private senderMotion(): (() => void)[] {
+    const stops: (() => void)[] = [];
+    const omni = this.el.querySelector<HTMLElement>('.omni');
+    const ext = omni?.querySelector('.omni-ext');
+    const note = omni?.querySelector<HTMLElement>('.omni-added');
+    if (omni && ext && note) {
+      note.style.opacity = '0';
+      stops.push(
+        inView(
+          omni,
+          () => {
+            animate(ext, { scale: [0.6, 1.14, 1] }, { duration: 0.6, ease: EASE_OUT });
+            animate(note, { opacity: [0, 1], y: [-12, 0], scale: [0.92, 1] }, { ...SPRING, delay: 0.4 });
+          },
+          { amount: 0.6 },
+        ),
+      );
+    }
+    // The store listing's button is pressed and turns to "Added", as installing does.
+    const storeBtn = this.el.querySelector<HTMLElement>('.store-btn');
+    if (storeBtn) {
+      stops.push(
+        inView(
+          storeBtn,
+          () => {
+            animate(storeBtn, { scale: [1, 0.92, 1] }, { duration: 0.35, ease: EASE_OUT, delay: 0.9 }).then(() =>
+              storeBtn.classList.add('added'),
+            );
+          },
+          { amount: 0.8 },
+        ),
+      );
+    }
+    return stops;
   }
 
   /** Shows hero slide `i`; a chosen slide gets its full time before the next one comes. */

@@ -1,10 +1,13 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { SENDER_STORE_URL } from '../core/sender-extension';
+
 /** The landing page's sections the footer points to, in reading order; `id` is the section's anchor. */
 const LINKS: readonly { readonly id: string; readonly label: string }[] = [
   { id: 'features', label: 'Bulk messaging' },
   { id: 'how', label: 'How it works' },
+  { id: 'sender', label: 'Chrome extension' },
   { id: 'safety', label: 'Safety' },
   { id: 'explore', label: 'All features' },
   { id: 'access', label: 'Free Access' },
@@ -30,5 +33,6 @@ export class LandingFooter {
   readonly inPage = input(true);
 
   protected readonly links = LINKS;
+  protected readonly storeUrl = SENDER_STORE_URL;
   protected readonly year = new Date().getFullYear();
 }

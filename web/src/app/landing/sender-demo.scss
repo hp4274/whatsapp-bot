@@ -1,0 +1,379 @@
+// WhatsApp Web with the Wuzie Sender panel docked on the right and the sending bar bottom-left, where
+// extension/content.js puts them. The page's own rules do not reach in here (view encapsulation), so the few it
+// shares (.round, the progress bar) are repeated.
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.browser {
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--field-line);
+  background: var(--surface-card);
+  color: var(--text-color);
+  font-size: 13px;
+}
+
+.b-top {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 14px;
+  background: var(--surface-sunken);
+}
+
+.b-lights {
+  display: flex;
+  gap: 6px;
+
+  i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-muted) 35%, var(--surface-sunken));
+  }
+}
+
+.b-url {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  color: var(--text-muted);
+}
+
+.b-pin {
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-card);
+}
+
+// Chats, the open chat, and the panel docked over the right edge.
+.b-page {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 0.85fr);
+  height: 360px;
+}
+
+.b-chats {
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
+  list-style: none;
+  border-right: 1px solid var(--border-color);
+
+  li {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    border-radius: var(--radius-md);
+
+    &.on {
+      background: var(--surface-sunken);
+    }
+
+    // A chat that was just written to jumps to the top, as WhatsApp sorts them.
+    &.fresh {
+      animation: row-in 420ms var(--ease) both;
+    }
+  }
+
+  .av {
+    width: 34px;
+    height: 34px;
+    background: var(--primary-tint);
+    color: var(--primary-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+
+  b {
+    display: block;
+    color: var(--text-strong);
+    font-weight: 500;
+  }
+
+  small {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .draft {
+    color: var(--primary-text);
+  }
+}
+
+.b-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--surface-band);
+}
+
+.b-sent {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);
+  background: color-mix(in srgb, var(--success) 16%, var(--surface-card));
+  color: var(--text-strong);
+  line-height: 1.4;
+  transform-origin: bottom right;
+  animation: bubble-in 520ms var(--ease) both;
+
+  small {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 11px;
+    text-align: right;
+  }
+}
+
+// The person's message, put in the box as the extension does before it presses Send.
+.b-box {
+  margin-top: auto;
+  min-height: 42px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  color: var(--text-strong);
+  line-height: 1.4;
+
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background: var(--primary);
+    animation: caret 1s steps(1) infinite;
+  }
+}
+
+.b-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border-left: 1px solid var(--border-color);
+
+  .p-head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    color: var(--text-muted);
+  }
+
+  .p-tabs {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+
+    .ti {
+      padding: 5px;
+      border-radius: var(--radius-sm);
+
+      &.on {
+        background: var(--primary-tint);
+        color: var(--primary-text);
+      }
+    }
+  }
+
+  strong {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-strong);
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+
+    div {
+      overflow: hidden;
+      padding: 8px 10px;
+      border-radius: var(--radius-md);
+      background: var(--surface-sunken);
+    }
+  }
+
+  dt {
+    color: var(--text-muted);
+    font-size: 11.5px;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+
+    // Each new figure rolls up into place, like an odometer.
+    span {
+      display: inline-block;
+      animation: num-in 360ms var(--ease) both;
+    }
+  }
+
+  .p-next {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--primary);
+    transform-origin: left;
+    transition: transform 600ms var(--ease);
+  }
+}
+
+// The sending bar, fixed bottom-left on the WhatsApp tab: it inverts the page, as the real one stands out from it.
+.b-run {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 8px 7px 12px;
+  border-radius: var(--radius-md);
+  background: var(--text-strong);
+  color: var(--surface-card);
+  font-size: 12px;
+
+  b {
+    display: block;
+    font-weight: 600;
+  }
+
+  small {
+    opacity: 0.72;
+    font-variant-numeric: tabular-nums;
+  }
+
+  em {
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: var(--on-primary);
+    font-style: normal;
+    font-weight: 600;
+  }
+
+  // A live dot while the loop runs, so the bar reads as "running" rather than a label.
+  .live {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    animation: live 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(46px) scale(0.92);
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes num-in {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+}
+
+@keyframes live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b-sent,
+  .b-chats li.fresh,
+  .b-panel dd span,
+  .b-box .caret,
+  .b-run .live {
+    animation: none;
+  }
+
+  .bar span {
+    transition: none;
+  }
+}
+
+@media (max-width: 767px) {
+  // No room for the chat list: the open chat and the panel stay, the bar sits under the message box.
+  .b-page {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  }
+
+  .b-chats,
+  .b-panel .p-tabs {
+    display: none;
+  }
+
+  .b-chat {
+    padding-bottom: 72px;
+  }
+}

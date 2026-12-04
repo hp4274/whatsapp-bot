@@ -66,12 +66,14 @@
           <a class="btn go" href="#access">
             Start sending <i class="ti ti-arrow-right" aria-hidden="true"></i>
           </a>
-          <a class="btn ghost" href="#how">See how it works</a>
+          <a class="btn ghost" [href]="storeUrl" target="_blank" rel="noopener">
+            <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
+          </a>
         </div>
         <ul class="hero-facts">
           <li><i class="ti ti-check" aria-hidden="true"></i>No Business API approval</li>
           <li><i class="ti ti-check" aria-hidden="true"></i>Replies straight to your phone</li>
-          <li><i class="ti ti-check" aria-hidden="true"></i>Set up for you in a day</li>
+          <li><i class="ti ti-check" aria-hidden="true"></i>Sends from WhatsApp Web</li>
         </ul>
 
         <div class="hero-dots" role="group" aria-label="Slides">
@@ -91,16 +93,47 @@
   </section>
 
   <!-- ============================ HOW IT WORKS ============================ -->
-  <!-- A bento: the claim with the phone, the one-to-one promise, then the three moves in order. -->
+  <!-- A bento: Wuzie Sender's store listing across the top, the claim with the phone, the one-to-one promise,
+       then the three moves in order. -->
   <section class="section" id="how" aria-labelledby="how-title">
     <div class="wrap how" reveal="children">
+      <div class="how-store tone-violet">
+        <div class="store-copy">
+          <h3>Get Wuzie Sender from the Chrome Web Store</h3>
+          <p>Add it once, and every campaign sends from WhatsApp Web on your computer. It signs in with your Wuzie account.</p>
+          <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
+            <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
+          </a>
+        </div>
+        <!-- The listing as Chrome shows it; its button turns to "Added" on first view (landing.ts senderMotion). -->
+        <div class="store" data-ui aria-hidden="true">
+          <div class="store-top">
+            <i class="ti ti-brand-chrome"></i><span class="grow">chrome web store</span><i class="ti ti-search"></i>
+          </div>
+          <div class="store-head">
+            <img src="assets/brand/logo.svg" alt="" width="64" height="64" />
+            <span class="grow"><b>Wuzie Sender</b><small>Chrome extension</small></span>
+            <span class="store-btn">
+              <span class="btn-add">Add to Chrome</span>
+              <span class="btn-added"><i class="ti ti-check"></i>Added</span>
+            </span>
+          </div>
+          <p class="store-desc">Send WhatsApp messages to a CSV list or a Wuzie campaign through your own WhatsApp Web.</p>
+          <ul class="store-tags">
+            <li><i class="ti ti-puzzle"></i>Extension</li>
+            <li><i class="ti ti-brand-whatsapp"></i>Works on web.whatsapp.com</li>
+            <li><i class="ti ti-gift"></i>Free to add</li>
+          </ul>
+        </div>
+      </div>
+
       <div class="how-intro tone-blue">
         <div class="how-copy">
           <p class="wordmark" aria-hidden="true">
             <img src="assets/brand/logo.svg" alt="" width="40" height="40" /><span>wuzie</span>
           </p>
           <h2 id="how-title">From spreadsheet to WhatsApp campaign</h2>
-          <p>Connect your number, upload your contacts, and send a personal message to each one.</p>
+          <p>Add Wuzie Sender to Chrome, upload your contacts, and send a personal message to each one from WhatsApp Web.</p>
         </div>
         <img
           class="how-phone"
@@ -122,16 +155,16 @@
 
       <ol class="steps">
         <li class="tone-pink">
-          <div class="scan" data-ui aria-hidden="true">
-            <span class="corners"></span>
-            <div class="qr">
-              @for (cell of qr; track $index) {
-                <span [class.on]="cell"></span>
-              }
-            </div>
+          <!-- Chrome's address bar on WhatsApp Web, with Wuzie Sender pinned beside it. -->
+          <div class="omni" data-ui aria-hidden="true">
+            <span class="omni-bar">
+              <i class="ti ti-lock"></i><span class="grow">web.whatsapp.com</span>
+              <span class="omni-ext"><img src="assets/brand/logo.svg" alt="" width="22" height="22" /></span>
+            </span>
+            <span class="omni-added"><i class="ti ti-circle-check-filled"></i>Wuzie Sender added to Chrome</span>
           </div>
-          <h3><span class="step-no">01</span>Link your number</h3>
-          <p>Scan the QR code with WhatsApp.</p>
+          <h3><span class="step-no">01</span>Add Wuzie Sender</h3>
+          <p>Add it from the Chrome Web Store, then open WhatsApp Web.</p>
         </li>
         <li class="tone-yellow">
           <div class="sheet" data-ui aria-hidden="true">
@@ -149,9 +182,70 @@
             <span class="plane-msg">Hi {{ '{' }}{{ '{' }}name{{ '}' }}{{ '}' }}, our Diwali sale starts Friday!</span>
           </div>
           <h3><span class="step-no">03</span>Write once, send to all</h3>
-          <p>Personalise each message and send now or later.</p>
+          <p>Personalise each message and send it to everyone.</p>
         </li>
       </ol>
+    </div>
+  </section>
+
+  <!-- ============================ WUZIE SENDER ============================ -->
+  <!-- The Chrome extension campaigns send through: WhatsApp Web drawn with its panel docked on the right and the
+       sending bar bottom-left, where extension/content.js puts them. -->
+  <section class="section field sender" id="sender" aria-labelledby="sender-title">
+    <div class="wrap sender-grid">
+      <div class="sender-copy">
+        <h2 id="sender-title">Sends from the WhatsApp Web you already use</h2>
+        <p>
+          Wuzie Sender is our Chrome extension. It opens beside your chats on WhatsApp Web, and each message
+          goes out from the number you are signed in with, one chat at a time.
+        </p>
+        <ul class="ticks" reveal="children">
+          <li><i class="ti ti-check round" aria-hidden="true"></i>“typing…” shows before every message</li>
+          <li><i class="ti ti-check round" aria-hidden="true"></i>Random gaps, and short breaks along the way</li>
+          <li><i class="ti ti-check round" aria-hidden="true"></i>Close the panel and the send carries on</li>
+          <li><i class="ti ti-check round" aria-hidden="true"></i>Every message lands in your Wuzie reports</li>
+        </ul>
+        <div class="sender-actions">
+          <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
+            <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
+          </a>
+          <p>Free on the Chrome Web Store. Sign in with your Wuzie account.</p>
+        </div>
+      </div>
+
+      <app-sender-demo reveal />
+    </div>
+  </section>
+
+  <!-- ======================== WHAT WUZIE SENDER DOES ====================== -->
+  <!-- What the extension does, in the order a send happens: three phases, plain items under each. -->
+  <section class="section" id="sender-does" aria-labelledby="does-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="does-title">What Wuzie Sender does, from list to report</h2>
+        <p>Everything below runs in the WhatsApp Web tab on your computer, from the number you are signed in with.</p>
+      </div>
+      <ol class="phases" reveal="children">
+        @for (step of phases; track step.name) {
+          <li>
+            <h3 class="phase-name">{{ step.name }}</h3>
+            <ul>
+              @for (item of step.items; track item.name) {
+                <li>
+                  <i class="ti ti-{{ item.icon }}" aria-hidden="true"></i>
+                  <span><b>{{ item.name }}</b>{{ item.text }}</span>
+                </li>
+              }
+            </ul>
+          </li>
+        }
+      </ol>
+      <div class="does-cta">
+        <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
+          <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add Wuzie Sender to Chrome
+        </a>
+        <a class="does-link" href="#access">No account yet? Get one set up</a>
+      </div>
     </div>
   </section>
 
@@ -206,13 +300,13 @@
         <div class="show-copy">
           <h3>Send to thousands, paced like a person</h3>
           <p>
-            A campaign goes out from your own number with a natural gap between each message, and
+            A campaign goes out from your own number in WhatsApp Web, with a natural gap between each message, and
             you watch delivered, read and replied rise as it goes.
           </p>
           <ul class="ticks">
             <li><i class="ti ti-check round" aria-hidden="true"></i>Live totals while it sends</li>
             <li><i class="ti ti-check round" aria-hidden="true"></i>Pause, resume or stop at any time</li>
-            <li><i class="ti ti-check round" aria-hidden="true"></i>Stops itself if too many messages fail</li>
+            <li><i class="ti ti-check round" aria-hidden="true"></i>Pauses itself if WhatsApp Web stops answering</li>
           </ul>
         </div>
         <div class="frag" data-ui>
@@ -397,10 +491,10 @@
           <p class="of">of 500 messages sent today</p>
           <div class="bar" role="img" aria-label="312 of 500 messages sent today"><span style="width: 62%"></span></div>
           <dl class="rows">
-            <div><dt>Sending window</dt><dd>09:00–20:00 IST</dd></div>
-            <div><dt>Message interval</dt><dd>8–22 seconds</dd></div>
+            <div><dt>Typing shown first</dt><dd>3–9 seconds</dd></div>
+            <div><dt>Message interval</dt><dd>4–10 seconds</dd></div>
             <div><dt>Failed in the last hour</dt><dd>0.4%</dd></div>
-            <div><dt>Next break</dt><dd>After 40 more messages</dd></div>
+            <div><dt>Next break</dt><dd>After 12 more messages</dd></div>
           </dl>
         </div>
 
@@ -413,17 +507,17 @@
           <li class="tone-blue">
             <i class="ti ti-bolt" aria-hidden="true"></i>
             <h3>Paced delivery</h3>
-            <p>Leave time between messages and take scheduled breaks.</p>
+            <p>A random gap between messages, and a short break every so often.</p>
           </li>
           <li class="tone-violet">
-            <i class="ti ti-clock" aria-hidden="true"></i>
-            <h3>Spread over the day</h3>
-            <p>A day's messages are spaced across the whole day, never sent in one burst.</p>
+            <i class="ti ti-keyboard" aria-hidden="true"></i>
+            <h3>Typing first</h3>
+            <p>Each chat shows “typing…” for a few seconds before the message goes.</p>
           </li>
           <li class="tone-green">
             <i class="ti ti-player-pause" aria-hidden="true"></i>
             <h3>Automatic pause</h3>
-            <p>Pause the campaign when failures rise.</p>
+            <p>Sending pauses if WhatsApp Web stops answering, and resumes from the bar.</p>
           </li>
         </ul>
       </div>

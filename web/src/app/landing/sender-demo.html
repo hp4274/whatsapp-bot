@@ -1,0 +1,54 @@
+<!-- Decorative: the words beside it say what it shows. The loop is sender-demo.ts. -->
+<div class="browser" aria-hidden="true">
+  <div class="b-top">
+    <span class="b-lights"><i></i><i></i><i></i></span>
+    <span class="b-url"><i class="ti ti-lock"></i>web.whatsapp.com</span>
+    <img class="b-pin" src="assets/brand/logo.svg" alt="" width="20" height="20" />
+  </div>
+  <div class="b-page">
+    <!-- Newest chat on top, as WhatsApp sorts them: the open one, then the ones just sent. -->
+    <ul class="b-chats">
+      @for (p of chats(); track p.name; let first = $first) {
+        <li [class.on]="first" [class.fresh]="first">
+          <span class="av round">{{ p.initials }}</span>
+          <span class="grow">
+            <b>{{ p.name }}</b>
+            @if (first && !sent()) {
+              <small class="draft">Draft</small>
+            } @else {
+              <small><i class="ti ti-checks"></i>{{ text(p) }}</small>
+            }
+          </span>
+        </li>
+      }
+    </ul>
+    <div class="b-chat">
+      @if (sent()) {
+        <span class="b-sent">{{ text(person()) }}<small>9:41 <i class="ti ti-checks"></i></small></span>
+      }
+      <span class="b-box">{{ typed() }}<i class="caret"></i></span>
+    </div>
+    <div class="b-panel">
+      <div class="p-head">
+        <i class="ti ti-chevrons-right"></i>
+        <img src="assets/brand/logo.svg" alt="" width="22" height="22" />
+        <span class="p-tabs"><i class="ti ti-send on"></i><i class="ti ti-chart-line"></i></span>
+      </div>
+      <strong>Diwali sale 2026</strong>
+      <div class="bar"><span [style.transform]="'scaleX(' + done() / total + ')'"></span></div>
+      <dl>
+        <!-- One pass per value, so each new figure rolls in fresh. -->
+        <div><dt>Sent</dt><dd>@for (n of [done()]; track n) {<span>{{ n }}</span>}</dd></div>
+        <div><dt>To go</dt><dd>@for (n of [total - done()]; track n) {<span>{{ n }}</span>}</dd></div>
+      </dl>
+      <p class="p-next">
+        <i class="ti ti-clock"></i>{{ next() ? 'Next in ' + next() + 's' : 'Sending to ' + person().name.split(' ')[0] }}
+      </p>
+    </div>
+    <div class="b-run">
+      <span class="live"></span>
+      <span><b>Wuzie is sending</b><small>{{ done() }} sent, 2 failed</small></span>
+      <em>Stop</em>
+    </div>
+  </div>
+</div>

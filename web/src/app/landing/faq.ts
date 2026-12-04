@@ -10,11 +10,23 @@ export const FAQS: readonly { readonly q: string; readonly a: string }[] = [
   },
   {
     q: 'Will my number get banned?',
-    a: 'No tool can promise that. Wuzie lowers the risk: it caps how much a number sends a day, leaves random gaps between messages, spreads a day’s sends over the whole day and pauses a campaign when too many messages fail.',
+    a: 'No tool can promise that. Wuzie lowers the risk: it caps how much a number sends a day, shows “typing…” before each message, leaves random gaps between messages and takes short breaks along the way.',
   },
   {
     q: 'Do I need the WhatsApp Business API?',
-    a: 'No. You link the WhatsApp or WhatsApp Business number you already use by scanning a QR code, the same way WhatsApp Web works. There is no Meta approval to wait for.',
+    a: 'No. Campaigns go out from the WhatsApp or WhatsApp Business number you already use, through WhatsApp Web and Wuzie Sender, our Chrome extension. There is no Meta approval to wait for.',
+  },
+  {
+    q: 'What do I need to send a campaign?',
+    a: 'A computer with Chrome, WhatsApp Web signed in with your number, and Wuzie Sender from the Chrome Web Store. Keep the WhatsApp Web tab open while a campaign sends; closing the Wuzie panel does not stop it.',
+  },
+  {
+    q: 'Is Wuzie Sender free?',
+    a: 'Adding it from the Chrome Web Store is free. It signs in with your Wuzie account, and the messages it sends count toward your plan.',
+  },
+  {
+    q: 'Does Wuzie Sender work on my phone?',
+    a: 'No. It runs in Chrome on a computer, inside WhatsApp Web. Replies still reach your phone as usual.',
   },
   {
     q: 'Can I send images, PDFs and buttons?',

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Wuzie Sender",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Send WhatsApp messages to a CSV list or a Wuzie campaign through your own WhatsApp Web.",
   "minimum_chrome_version": "116",
   "icons": {

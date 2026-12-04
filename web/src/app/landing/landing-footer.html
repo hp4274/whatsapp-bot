@@ -9,7 +9,9 @@
         } @else {
           <a class="btn go" routerLink="/" fragment="access">Start sending <i class="ti ti-arrow-right" aria-hidden="true"></i></a>
         }
-        <a class="btn ghost" routerLink="/login">Sign in</a>
+        <a class="btn ghost" [href]="storeUrl" target="_blank" rel="noopener">
+          <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
+        </a>
       </div>
     </div>
 

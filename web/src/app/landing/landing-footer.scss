@@ -97,3 +97,19 @@
     padding: 12px 0;
   }
 }
+
+// The Chrome mark turns once on hover: the button opens the Chrome Web Store.
+.btn .ti-brand-chrome {
+  display: inline-block;
+  transition: rotate 700ms var(--ease);
+}
+
+.btn:hover .ti-brand-chrome {
+  rotate: 360deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn .ti-brand-chrome {
+    transition: none;
+  }
+}
