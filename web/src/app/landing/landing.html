@@ -188,67 +188,6 @@
     </div>
   </section>
 
-  <!-- ============================ WUZIE SENDER ============================ -->
-  <!-- The Chrome extension campaigns send through: WhatsApp Web drawn with its panel docked on the right and the
-       sending bar bottom-left, where extension/content.js puts them. -->
-  <section class="section field sender" id="sender" aria-labelledby="sender-title">
-    <div class="wrap sender-grid">
-      <div class="sender-copy">
-        <h2 id="sender-title">Sends from the WhatsApp Web you already use</h2>
-        <p>
-          Wuzie Sender is our Chrome extension. It opens beside your chats on WhatsApp Web, and each message
-          goes out from the number you are signed in with, one chat at a time.
-        </p>
-        <ul class="ticks" reveal="children">
-          <li><i class="ti ti-check round" aria-hidden="true"></i>“typing…” shows before every message</li>
-          <li><i class="ti ti-check round" aria-hidden="true"></i>Random gaps, and short breaks along the way</li>
-          <li><i class="ti ti-check round" aria-hidden="true"></i>Close the panel and the send carries on</li>
-          <li><i class="ti ti-check round" aria-hidden="true"></i>Every message lands in your Wuzie reports</li>
-        </ul>
-        <div class="sender-actions">
-          <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
-            <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
-          </a>
-          <p>Free on the Chrome Web Store. Sign in with your Wuzie account.</p>
-        </div>
-      </div>
-
-      <app-sender-demo reveal />
-    </div>
-  </section>
-
-  <!-- ======================== WHAT WUZIE SENDER DOES ====================== -->
-  <!-- What the extension does, in the order a send happens: three phases, plain items under each. -->
-  <section class="section" id="sender-does" aria-labelledby="does-title">
-    <div class="wrap">
-      <div class="section-head">
-        <h2 id="does-title">What Wuzie Sender does, from list to report</h2>
-        <p>Everything below runs in the WhatsApp Web tab on your computer, from the number you are signed in with.</p>
-      </div>
-      <ol class="phases" reveal="children">
-        @for (step of phases; track step.name) {
-          <li>
-            <h3 class="phase-name">{{ step.name }}</h3>
-            <ul>
-              @for (item of step.items; track item.name) {
-                <li>
-                  <i class="ti ti-{{ item.icon }}" aria-hidden="true"></i>
-                  <span><b>{{ item.name }}</b>{{ item.text }}</span>
-                </li>
-              }
-            </ul>
-          </li>
-        }
-      </ol>
-      <div class="does-cta">
-        <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
-          <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add Wuzie Sender to Chrome
-        </a>
-        <a class="does-link" href="#access">No account yet? Get one set up</a>
-      </div>
-    </div>
-  </section>
-
   <!-- =========================== REQUEST ACCESS =========================== -->
   <section class="section" id="access" aria-labelledby="access-title">
     <div class="wrap">
@@ -311,6 +250,35 @@
         <p>Pick a feature to see it at work. The ones marked Soon are on the way.</p>
       </div>
       <app-chat-preview />
+    </div>
+  </section>
+
+  <!-- ============================ WUZIE SENDER ============================ -->
+  <!-- The Chrome extension campaigns send through: WhatsApp Web drawn with its panel docked on the right and the
+       sending bar bottom-left, where extension/content.js puts them. -->
+  <section class="section field sender" id="sender" aria-labelledby="sender-title">
+    <div class="wrap sender-grid">
+      <div class="sender-copy">
+        <h2 id="sender-title">Sends from the WhatsApp Web you already use</h2>
+        <p>
+          Wuzie Sender is our Chrome extension. It opens beside your chats on WhatsApp Web, and each message
+          goes out from the number you are signed in with, one chat at a time.
+        </p>
+        <ul class="ticks" reveal="children">
+          <li><i class="ti ti-check round" aria-hidden="true"></i>“typing…” shows before every message</li>
+          <li><i class="ti ti-check round" aria-hidden="true"></i>Random gaps, and short breaks along the way</li>
+          <li><i class="ti ti-check round" aria-hidden="true"></i>Close the panel and the send carries on</li>
+          <li><i class="ti ti-check round" aria-hidden="true"></i>Every message lands in your Wuzie reports</li>
+        </ul>
+        <div class="sender-actions">
+          <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
+            <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add to Chrome
+          </a>
+          <p>Free on the Chrome Web Store. Sign in with your Wuzie account.</p>
+        </div>
+      </div>
+
+      <app-sender-demo reveal />
     </div>
   </section>
 
@@ -405,6 +373,38 @@
   </section>
 
   <!-- =========================== CAMPAIGN TOOLS =========================== -->
+  <!-- ======================== WHAT WUZIE SENDER DOES ====================== -->
+  <!-- What the extension does, in the order a send happens: three phases, plain items under each. -->
+  <section class="section" id="sender-does" aria-labelledby="does-title">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="does-title">What Wuzie Sender does, from list to report</h2>
+        <p>Everything below runs in the WhatsApp Web tab on your computer, from the number you are signed in with.</p>
+      </div>
+      <ol class="phases" reveal="children">
+        @for (step of phases; track step.name) {
+          <li>
+            <h3 class="phase-name">{{ step.name }}</h3>
+            <ul>
+              @for (item of step.items; track item.name) {
+                <li>
+                  <i class="ti ti-{{ item.icon }}" aria-hidden="true"></i>
+                  <span><b>{{ item.name }}</b>{{ item.text }}</span>
+                </li>
+              }
+            </ul>
+          </li>
+        }
+      </ol>
+      <div class="does-cta">
+        <a class="btn go" [href]="storeUrl" target="_blank" rel="noopener">
+          <i class="ti ti-brand-chrome" aria-hidden="true"></i> Add Wuzie Sender to Chrome
+        </a>
+        <a class="does-link" href="#access">No account yet? Get one set up</a>
+      </div>
+    </div>
+  </section>
+
   <!-- Everything a bulk send can carry, each on its own tint with a fragment of the app. -->
   <section class="section" aria-labelledby="tools-title">
     <div class="wrap">

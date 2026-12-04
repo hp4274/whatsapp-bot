@@ -230,6 +230,11 @@
     background: #21a947;
     color: white;
     font-size: 1.5em;
+
+    &::before {
+      // The Tabler glyph sits above the center of its font box.
+      translate: 0 1px;
+    }
   }
 
   small {
