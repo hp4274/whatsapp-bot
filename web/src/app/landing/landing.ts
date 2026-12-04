@@ -267,7 +267,7 @@ export class Landing {
       const preloader = document.getElementById('landing-preloader');
       if (preloader && !preloader.hidden && !still()) {
         animate([
-          ['.preloader-message', { x: [0, 23], y: [0, -19], scale: [1, 0.82], opacity: [1, 0] }, { at: 0, duration: 0.24 }],
+          ['.preloader-message', { x: [0, 38, 54], y: [0, -10, 28], scale: [1, 0.58], opacity: [1, 0] }, { at: 0, duration: 0.24 }],
           ['.preloader-receipt', { scale: [1, 1.13, 1] }, { at: 0.09, duration: 0.22 }],
           ['.preloader-receipt svg', { opacity: [0, 1], y: [4, 0] }, { at: 0.09, duration: 0.18 }],
           [preloader, { opacity: [1, 0] }, { at: 0.25, duration: 0.19 }],
