@@ -264,6 +264,14 @@ export class Landing {
       if (target) this.lenis.scrollTo(target, { immediate: true });
       else if (routed) window.scrollTo(0, 0);
 
+      const preloader = document.getElementById('landing-preloader');
+      if (preloader && !preloader.hidden && !still()) {
+        animate(preloader, { opacity: [1, 0] }, { duration: 0.22, ease: 'easeOut' })
+          .then(() => preloader.remove());
+      } else {
+        preloader?.remove();
+      }
+
       // A band across the middle of the screen: whichever section crosses it is "current".
       // The callback returns a leave handler: without one, inView stops watching after the first entry.
       const stops = [...this.el.querySelectorAll<HTMLElement>('section[id]')].map((s) =>

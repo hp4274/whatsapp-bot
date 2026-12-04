@@ -53,8 +53,78 @@
   <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/icons/tabler-icons/tabler-icons.min.css">
   <link rel="icon" type="image/png" href="assets/brand/favicon.png">
+  <style>
+    /* The landing route can paint this before Angular or its styles download. */
+    #landing-preloader:not([hidden]) {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 20px;
+      background: var(--brand-ink, #111);
+      color: #fff;
+      pointer-events: none;
+    }
+
+    .preloader-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font: 800 clamp(36px, 7vw, 52px)/1 Inter, system-ui, sans-serif;
+      letter-spacing: -0.06em;
+    }
+
+    .preloader-brand img {
+      width: 0.94em;
+      height: 0.94em;
+    }
+
+    .preloader-typing {
+      display: flex;
+      gap: 6px;
+    }
+
+    .preloader-typing span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--brand-orange, #ed7e25);
+      opacity: 0.45;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .preloader-typing span {
+        animation: preloader-type 960ms ease-in-out infinite;
+      }
+
+      .preloader-typing span:nth-child(2) { animation-delay: 110ms; }
+      .preloader-typing span:nth-child(3) { animation-delay: 220ms; }
+    }
+
+    @keyframes preloader-type {
+      0%, 65%, 100% { opacity: 0.45; transform: translateY(0); }
+      32% { opacity: 1; transform: translateY(-4px); }
+    }
+  </style>
 </head>
 <body>
+  <div id="landing-preloader" role="status" aria-label="Loading Wuzie" hidden>
+    <span class="preloader-brand" aria-hidden="true">
+      <img src="assets/brand/logo.svg" width="48" height="48" alt="">
+      wuzie
+    </span>
+    <span class="preloader-typing" aria-hidden="true"><span></span><span></span><span></span></span>
+  </div>
+  <script>
+    if (location.pathname === '/' && (!location.hash || location.hash === '#top')) {
+      const preloader = document.getElementById('landing-preloader');
+      preloader.hidden = false;
+      // Clear the overlay even if the application fails to start.
+      setTimeout(() => preloader.remove(), 4000);
+    }
+  </script>
   <app-root></app-root>
   <!--
     The page for a reader that runs no JavaScript: AI assistants and simple crawlers otherwise get an empty body.
